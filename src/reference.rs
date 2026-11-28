@@ -31,6 +31,17 @@ impl Reference {
 /// Returns a message for the first reference without an id or whose id is
 /// not in its table, or `None` when they all exist.
 ///
+/// For example:
+///
+/// - a storage saved in the store location 99, which does not exist: its
+///   references, from `storage_references`, include
+///   `Reference::new("store_location", "store_location", Some(99))`, and the
+///   message is `unknown store_location id 99`;
+/// - a person saved with a managed entity that has no id: its references, from
+///   `person_references`, include
+///   `Reference::new("managed_entities", "entity", None)`, and the message is
+///   `managed_entities has no id`.
+///
 /// # Errors
 ///
 /// Returns an error if a query fails.
