@@ -25,6 +25,26 @@ mod tests {
     }
 
     #[test]
+    fn test_get_storages_borrowing_and_bookmark_filters() {
+        let db = crate::test_utils::init_test_with_fixture();
+        let borrowing = RequestFilter {
+            borrowing: true,
+            ..Default::default()
+        };
+        let bookmark = RequestFilter {
+            bookmark: true,
+            ..Default::default()
+        };
+
+        // chemistry.user borrowed storage 1, and bookmarked Ethanol (2);
+        // biology.user bookmarked the BSA (5).
+        assert_eq!(storage_ids(&db, borrowing.clone(), CHEMISTRY_USER), [1]);
+        assert_eq!(storage_ids(&db, borrowing, BIOLOGY_USER), [0u64; 0]);
+        assert_eq!(storage_ids(&db, bookmark.clone(), CHEMISTRY_USER), [2, 3]);
+        assert_eq!(storage_ids(&db, bookmark, BIOLOGY_USER), [6]);
+    }
+
+    #[test]
     fn test_get_storages_permissions() {
         let db = crate::test_utils::init_test_with_fixture();
 

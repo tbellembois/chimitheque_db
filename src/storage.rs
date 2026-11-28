@@ -989,14 +989,19 @@ pub fn get_storages(
         .conditions(
             filter.borrowing,
             |q| {
-                q.join(
-                    // borrowing
-                    JoinType::Join,
-                    Borrowing::Table,
-                    Expr::col((Borrowing::Table, Borrowing::Storage))
-                        .equals((Storage::Table, Storage::StorageId)),
-                );
-                q.and_where(Expr::col((Borrowing::Table, Borrowing::Borrower)).eq(person_id));
+                // The storages the person borrowed. EXISTS, not a join: the
+                // borrowings are already joined, to show them.
+                q.and_where(Expr::exists(
+                    Query::select()
+                        .expr(Expr::val(1))
+                        .from(Borrowing::Table)
+                        .and_where(
+                            Expr::col((Borrowing::Table, Borrowing::Storage))
+                                .equals((Storage::Table, Storage::StorageId)),
+                        )
+                        .and_where(Expr::col((Borrowing::Table, Borrowing::Borrower)).eq(person_id))
+                        .take(),
+                ));
             },
             |_| {},)
         .conditions(
@@ -1010,14 +1015,19 @@ pub fn get_storages(
         .conditions(
             filter.bookmark,
             |q| {
-                q.join(
-                    // bookmark
-                    JoinType::Join,
-                    Bookmark::Table,
-                    Expr::col((Bookmark::Table, Bookmark::Product))
-                    .equals((Product::Table, Product::ProductId)),
-                );
-                q.and_where(Expr::col((Bookmark::Table, Bookmark::Person)).eq(person_id));
+                // The storages of the products the person bookmarked. EXISTS,
+                // not a join: the bookmarks are already joined, to show them.
+                q.and_where(Expr::exists(
+                    Query::select()
+                        .expr(Expr::val(1))
+                        .from(Bookmark::Table)
+                        .and_where(
+                            Expr::col((Bookmark::Table, Bookmark::Product))
+                                .equals((Product::Table, Product::ProductId)),
+                        )
+                        .and_where(Expr::col((Bookmark::Table, Bookmark::Person)).eq(person_id))
+                        .take(),
+                ));
             },
             |_| {},)
         .conditions(
