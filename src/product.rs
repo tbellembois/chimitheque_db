@@ -535,7 +535,7 @@ fn populate_product_sc(
                     .equals((Product::Table, Product::ProductId)),
             )
             //
-            // permissions
+            // store location and entity, for the permission filter below
             //
             .join(
                 // storelocation
@@ -1245,8 +1245,9 @@ pub fn export_products(
 /// Returns the products matching the filter that the person can see, and their
 /// total count without limit and offset.
 ///
-/// Restricted products are returned only to a person with a permission on
-/// them.
+/// No product is returned to a person with no entity, admins aside. Restricted
+/// products are returned only to the admins, the managers, and the people with
+/// `r` on the `rproducts`.
 pub fn get_products(
     db_connection: &Connection,
     filter: RequestFilter,

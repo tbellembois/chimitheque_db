@@ -886,9 +886,8 @@ pub fn person_permissions(
 /// Lists the ids a person save writes, for
 /// [`find_missing_reference`](crate::reference::find_missing_reference).
 ///
-/// Member and managed entities must have an id: a managed entity without one
-/// would be saved as a permission on all entities. A permission may have no
-/// entity, meaning all entities.
+/// Member and managed entities must have an id. A permission on the products
+/// has no entity: only the entity of a storages permission is listed.
 #[must_use]
 pub fn person_references(person: &PersonStruct) -> Vec<Reference> {
     let mut references = vec![];

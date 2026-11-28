@@ -32,7 +32,7 @@ pub mod init;
 pub mod linearformula;
 /// Product names.
 pub mod name;
-/// Permissions of people.
+/// The rights of people: roles and permissions.
 pub mod permission;
 /// People, their entities, managed entities and permissions.
 pub mod person;

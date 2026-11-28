@@ -156,18 +156,17 @@ fn populate_managers(
     Ok(())
 }
 
-/// Retrieves entities from the database based on the provided filter and permission context.
+/// Retrieves entities from the database based on the provided filter and the person's roles.
 ///
 /// This function:
 /// 1. Logs the filter and `person_id` for debugging purposes
 /// 2. Determines the ordering direction (ascending or descending) based on the filter
-/// 3. Builds a permission subquery to ensure users can only access entities for which they have
-///    appropriate permissions (read/write/all permissions on entities or 'all' permission with
-///    null entity context)
+/// 3. Keeps the entities the person belongs to: all of them for an admin, otherwise the
+///    entities they are a member of or manage (see `permission::person_entity_ids`)
 /// 4. Constructs a main query that:
 ///    - Joins with `StoreLocation` to count store locations per entity
 ///    - Joins with Personentities to count people per entity
-///    - Applies the permission filter to limit results to authorized entities
+///    - Applies the filter of step 3
 ///    - Applies any additional filters (search text, entity name, or specific ID)
 /// 5. Executes a count query to determine the total number of matching entities
 /// 6. Executes the main select query to fetch the entities with their counts
@@ -179,7 +178,7 @@ fn populate_managers(
 /// # Arguments
 /// * `db_connection` - A reference to the SQLite database connection
 /// * `filter` - A `RequestFilter` struct specifying search criteria, pagination, and ordering
-/// * `person_id` - The ID of the person making the request, used for permission checking
+/// * `person_id` - The ID of the person making the request, whose entities are returned
 ///
 /// # Returns
 /// * `Result<(Vec<EntityStruct>, usize), Box<dyn std::error::Error + Send + Sync>>` - A tuple
@@ -188,7 +187,7 @@ fn populate_managers(
 ///   - The total count of entities matching the filter (before pagination)
 ///
 /// # Errors
-/// Returns an error if any database operation fails or if permission checking encounters issues
+/// Returns an error if any database operation fails
 pub fn get_entities(
     db_connection: &Connection,
     filter: RequestFilter,
