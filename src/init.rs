@@ -98,14 +98,6 @@ pub fn connect(db_path: &str) -> Result<Connection, rusqlite::Error> {
         .execute("PRAGMA temp_store = MEMORY", [])
         .expect("Failed to set temp store to MEMORY");
 
-    // Vacuum and analyze.
-    db_connection
-        .execute("VACUUM", [])
-        .expect("Failed to vacuum database");
-    db_connection
-        .execute("ANALYZE", [])
-        .expect("Failed to analyze database");
-
     Ok(db_connection)
 }
 
