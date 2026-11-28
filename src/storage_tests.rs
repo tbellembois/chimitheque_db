@@ -38,9 +38,9 @@ mod tests {
             (BIOLOGY_MANAGER, vec![6, 7]),
             (BIOLOGY_USER, vec![6, 7]),
             (NEW_USER, vec![]),
-            // All the entities, but not the restricted product.
+            // Chemistry and Biology, but not the restricted product.
             (ALL_READER, vec![1, 2, 3, 6, 7]),
-            // Reads the restricted products, but no storage.
+            // A member writing the products, with no storages permission.
             (PRODUCT_EDITOR, vec![]),
         ] {
             assert_eq!(
@@ -68,6 +68,8 @@ mod tests {
             (CHEMISTRY_USER, 3),
             (BIOLOGY_USER, 2),
             (NEW_USER, 0),
+            // A member with no storages permission.
+            (PRODUCT_EDITOR, 0),
         ] {
             let csv = export_storages(&db, RequestFilter::default(), person_id).unwrap();
             assert_eq!(csv.lines().count(), rows + 1, "{person_id}");

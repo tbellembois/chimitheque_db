@@ -96,8 +96,9 @@ mod tests {
             "Shelf",
         ];
 
-        // Reading the store locations needs a storages permission, on their
-        // entity or on all the entities.
+        // Reading the store locations needs to read the storages of their
+        // entity: as an admin, a manager of the entity, or with a storages
+        // permission on it. Being a member is not enough.
         for (person_id, expected) in [
             (ADMIN, all.clone()),
             (CHEMISTRY_MANAGER, chemistry.clone()),

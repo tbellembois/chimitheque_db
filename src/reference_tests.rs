@@ -119,7 +119,7 @@ mod tests {
                 ..Default::default()
             }]),
             managed_entities: Some(vec![Entity::default()]),
-            // No entity: a permission on all entities, not listed.
+            // No entity: a permission on the products, not listed.
             permissions: Some(vec![Permission::default()]),
             ..Default::default()
         };

@@ -223,6 +223,19 @@ mod tests {
             assert_stock(&stock_lines(&db, ACETONE, person_id), expected);
         }
 
+        // product.editor, reading the Chemistry storages: writing the
+        // products does not give the restricted ones.
+        db.execute(
+            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (?1, 'r', 'storages', 1)",
+            [PRODUCT_EDITOR],
+        )
+        .unwrap();
+        assert_stock(&stock_lines(&db, ACETONE, PRODUCT_EDITOR), &[]);
+        assert_stock(
+            &stock_lines(&db, ETHANOL, PRODUCT_EDITOR),
+            &[("Shelf", Some("L"), 0.5)],
+        );
+
         // chemistry.user, allowed to read the restricted products.
         db.execute(
             "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (?1, 'r', 'rproducts', NULL)",

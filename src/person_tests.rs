@@ -273,9 +273,12 @@ mod tests {
         };
         assert_eq!(admin_ids(&db), [ADMIN]);
 
+        // An admin has no permission: chemistry.user loses theirs.
+        assert_eq!(count_permissions(&db, CHEMISTRY_USER), 1);
         set_person_admin(&mut db, CHEMISTRY_USER).unwrap();
         assert_eq!(admin_ids(&db), [ADMIN, CHEMISTRY_USER]);
         assert!(is_person_admin(&db, CHEMISTRY_USER).unwrap());
+        assert_eq!(count_permissions(&db, CHEMISTRY_USER), 0);
         // As an admin, they see all the people.
         assert_eq!(
             people_ids(&db, &RequestFilter::default(), CHEMISTRY_USER).len(),

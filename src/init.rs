@@ -879,4 +879,166 @@ mod tests {
             "{error}"
         );
     }
+
+    /// Data of the previous version, on top of its base data (person 1, the
+    /// admin, manager and member of the sample entity 1):
+    /// - 2 manager of entity 2, 3 to 5 and 7 members, 6 with no entity, 8 with
+    ///   the email of 3 in another case;
+    /// - permissions of each kind, on an entity or on all of them (-1);
+    /// - a unit added by hand (mmol), and one with no type (weird);
+    /// - products with temperatures, a producer reference or a number per
+    ///   carton, and storages with quantities and concentrations.
+    const PREVIOUS_VERSION_DATA: &str = "
+        INSERT INTO entity VALUES (2, 'B', NULL), (3, 'C', NULL);
+        INSERT INTO person VALUES
+            (2, 'manager@x', 'p', 'k'), (3, 'user@x', 'p', 'k'), (4, 'reader@x', 'p', 'k'),
+            (5, 'editor@x', 'p', 'k'), (6, 'orphan@x', 'p', 'k'), (7, 'multi@x', 'p', 'k'),
+            (8, 'User@X', 'p', 'k');
+        INSERT INTO personentities VALUES (2, 2), (3, 2), (4, 2), (4, 3), (5, 2), (7, 2), (7, 3);
+        INSERT INTO entitypeople VALUES (2, 2);
+        INSERT INTO permission (person, permission_perm_name, permission_item_name, permission_entity_id) VALUES
+            (2, 'all', 'all', 2), (2, 'w', 'storages', 3), (2, 'r', 'products', -1),
+            (3, 'r', 'products', -1), (3, 'r', 'entities', 2), (3, 'w', 'storages', 2),
+            (3, 'r', 'storages', 2), (3, 'w', 'storages', 3), (3, 'r', 'people', 2),
+            (4, 'r', 'storages', -1), (4, 'r', 'products', -1),
+            (5, 'w', 'products', -1), (5, 'n', 'storages', 2), (5, 'b', 'storages', 2),
+            (6, 'w', 'products', -1), (6, 'r', 'storages', -1),
+            (7, 'all', 'all', 3), (7, 'r', 'rproducts', -1), (7, 'r', 'products', -1),
+            (8, 'r', 'products', -1);
+        INSERT INTO unit (unit_id, unit_label, unit_multiplier, unit_type, unit) VALUES
+            (23, 'mmol', 1, 'quantity', NULL), (24, 'weird', 1, NULL, NULL);
+        INSERT INTO name (name_id, name_label) VALUES (1, 'WATER'), (2, 'ETHANOL'), (3, 'SALT');
+        INSERT INTO producer (producer_id, producer_label) VALUES (900, 'P');
+        INSERT INTO producerref (producerref_id, producerref_label, producer) VALUES (1, 'REF', 900);
+        INSERT INTO product (product_id, person, name, product_temperature, unit_temperature) VALUES
+            (1, 1, 1, 20, 13), (2, 1, 2, 300, 11), (3, 1, 3, NULL, NULL);
+        INSERT INTO product (product_id, person, name, producerref) VALUES (4, 1, 1, 1);
+        INSERT INTO product (product_id, person, name, product_number_per_carton) VALUES (5, 1, 2, 10);
+        INSERT INTO storelocation (storelocation_id, storelocation_name, entity, storelocation_canstore, storelocation_fullpath)
+            VALUES (1, 'Shelf', 2, 1, 'Shelf');
+        INSERT INTO storage (storage_id, storage_creationdate, storage_modificationdate, storage_entrydate,
+                             person, product, storelocation, storage_quantity, unit_quantity,
+                             storage_concentration, unit_concentration, storage_archive, storage_todestroy, storage_barecode) VALUES
+            (1, '2024-01-01', '2024-01-01', '2024-01-01', 2, 1, 1, 1, 1, NULL, NULL, 0, 0, 'A1.1'),
+            (2, '2024-01-01', '2024-01-01', '2024-01-01', 2, 2, 1, 500, 2, 5, 16, 0, 0, 'A2.1'),
+            (3, '2024-01-01', '2024-01-01', '2024-01-01', 2, 2, 1, 2, 4, 10, 19, 0, 0, 'A2.2'),
+            (4, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 5, 9, 2, 15, 0, 0, 'A3.1'),
+            (5, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 3, 23, NULL, NULL, 0, 0, 'A3.2'),
+            (6, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 3, 24, NULL, NULL, 0, 0, 'A3.3');
+    ";
+
+    #[test]
+    fn migration_converts_the_previous_version() {
+        init_test();
+
+        // The database of the previous version (shema-old.sql), in memory,
+        // attached by its name instead of ./storage.db.
+        let old_uri = "file:migration_previous_version?mode=memory&cache=shared";
+        let old_db = Connection::open(old_uri).unwrap();
+        // Its base data inserts the managers before the people: the previous
+        // version did not enforce the foreign keys.
+        old_db.execute("PRAGMA foreign_keys = OFF", []).unwrap();
+        old_db
+            .execute_batch(include_str!("resources/shema-old.sql"))
+            .unwrap();
+        old_db.execute_batch(PREVIOUS_VERSION_DATA).unwrap();
+
+        // The migration fails on its first error, unlike the sqlite3 tool.
+        let mut db = connect_test();
+        create_tables(&mut db).unwrap();
+        let migration = include_str!("resources/migration.sql");
+        assert!(migration.contains("'./storage.db'"));
+        db.execute_batch(&migration.replace("'./storage.db'", &format!("'{old_uri}'")))
+            .unwrap();
+
+        let rows = |sql: &str| -> Vec<String> {
+            db.prepare(sql)
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+
+        // Admins: all on all the entities.
+        assert_eq!(rows("SELECT admin_person_id || '' FROM admin"), ["1"]);
+
+        // The permissions of the regular people, on their entities: none for
+        // the admin, the manager and the person with no entity.
+        assert_eq!(
+            rows(
+                "SELECT person || ' ' || permission_name || ' ' || permission_item || ' ' || IFNULL(permission_entity, '-')
+                 FROM permission ORDER BY 1"
+            ),
+            [
+                // w over r; not on entity 3, of which 3 is not a member.
+                "3 w storages 2",
+                // On all the entities: on each of their entities.
+                "4 r storages 2",
+                "4 r storages 3",
+                // Writing the products read the restricted products too.
+                "5 r rproducts -",
+                "5 w products -",
+                // all on all of entity 3.
+                "7 r rproducts -",
+                "7 w products -",
+                "7 w storages 3",
+            ]
+        );
+
+        // The units of a new database, and the unit added by hand.
+        assert_eq!(
+            rows("SELECT COUNT(*) || '' FROM unit"),
+            [(UNITS.len() + 1).to_string()]
+        );
+        assert_eq!(
+            rows("SELECT unit_label || ' ' || unit_type FROM unit WHERE unit_id > 24"),
+            ["mmol quantity"]
+        );
+
+        // The products, with their type and the new unit of their temperature.
+        assert_eq!(
+            rows(
+                "SELECT product_id || ' ' || product_type || ' ' || IFNULL(unit_label, '-')
+                 FROM product LEFT JOIN unit ON unit_id = unit_temperature ORDER BY product_id"
+            ),
+            ["1 chem °C", "2 chem K", "3 chem -", "4 bio -", "5 cons -"]
+        );
+
+        // The storages, with the new units; the unit with no type is lost.
+        assert_eq!(
+            rows(
+                "SELECT storage_id || ' ' || IFNULL(q.unit_label, '-') || ' ' || IFNULL(c.unit_label, '-')
+                 FROM storage
+                 LEFT JOIN unit q ON q.unit_id = unit_quantity
+                 LEFT JOIN unit c ON c.unit_id = unit_concentration
+                 ORDER BY storage_id"
+            ),
+            [
+                "1 L -",
+                "2 mL mM",
+                "3 kg mg/L",
+                "4 dm µM",
+                "5 mmol -",
+                "6 - -"
+            ]
+        );
+
+        // The memberships and managers are kept; the emails are lowercased.
+        assert_eq!(rows("SELECT COUNT(*) || '' FROM personentities"), ["8"]);
+        assert_eq!(
+            rows("SELECT entitypeople_person_id || '' FROM entitypeople ORDER BY 1"),
+            ["1", "2"]
+        );
+        assert_eq!(
+            rows("SELECT person_email FROM person WHERE person_id IN (3, 8) ORDER BY person_id"),
+            ["user@x_3", "user@x"]
+        );
+
+        assert_eq!(rows("PRAGMA foreign_key_check"), Vec::<String>::new());
+        assert_eq!(
+            rows("SELECT user_version || '' FROM pragma_user_version"),
+            ["10"]
+        );
+    }
 }
