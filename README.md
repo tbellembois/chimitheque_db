@@ -15,5 +15,5 @@ In `src/resources`:
 - `shema.sql`: the database schema, created by `create_tables`.
 - `ghscode_11.txt`: the GHS hazard and precautionary statements. `populate_db_with_base_data` loads them, with the constants of `chimitheque_defines` (units, symbols, CMR substances...), into a new database.
 - `test_fixture.sql`: the test data: a few entities, people, store locations, products and storages, described at the top of the file. `test_utils::init_test_with_fixture` loads it on top of the base data, with the foreign keys on: every test starts from it.
-- `migration.sql`: migrates a database of the previous Chimithèque version, attached as `./storage.db`, into a new database. Run it by hand with the `sqlite3` command line tool, in the new database.
-- `migration_check.sql`: counts the rows of each table, to compare both databases after a migration.
+- `migration.sql`: migrates a database of the previous Chimithèque version, attached as `./storage.db`, into a new database. Run it by hand with the `sqlite3` command line tool, in the new database. The permissions are converted at the end of the file: admins move to the `admin` table, and the rights given by a role (admin, manager, member) are not stored any more.
+- `migration_check.sql`: counts the rows of each table, to compare both databases after a migration. The `permission` counts differ, because of the conversion.

@@ -430,7 +430,7 @@ pub fn populate_db_with_base_data(
         (),
     )?;
     tx.execute(
-        "INSERT OR IGNORE INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'all', 'all', NULL)",
+        "INSERT OR IGNORE INTO admin (admin_person_id) VALUES (1)",
         (),
     )?;
 
@@ -658,8 +658,16 @@ mod tests {
             "INSERT INTO store_location (store_location_name, entity, store_location_can_store) VALUES ('a', 1, -1)",
             // Allowed values.
             "INSERT INTO unit (unit_label, unit_type) VALUES ('x', 'volume')",
-            "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'x', 'all')",
+            "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'x', 'products')",
             "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'r', 'x')",
+            "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'all', 'all')",
+            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'r', 'entities', 1)",
+            // Allowed permissions: on the storages of an entity, w on the
+            // products, r on the restricted products.
+            "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'r', 'storages')",
+            "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'r', 'products')",
+            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'w', 'products', 1)",
+            "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'w', 'rproducts')",
             // Ranges.
             "UPDATE product SET product_molecular_weight = 0 WHERE product_id = 1",
             "UPDATE product SET product_number_per_carton = 0 WHERE product_id = 1",
@@ -690,7 +698,8 @@ mod tests {
                     VALUES (1, 'shelf', 1, 1);
                  INSERT INTO store_location (store_location_name, entity, store_location) VALUES ('box', 1, 1);
                  INSERT INTO permission (person, permission_name, permission_item, permission_entity)
-                    VALUES (1, 'r', 'products', NULL), (1, 'all', 'all', 1);",
+                    VALUES (1, 'w', 'products', NULL), (1, 'r', 'rproducts', NULL), (1, 'r', 'storages', 1);
+                 INSERT INTO admin (admin_person_id) VALUES (1);",
             )
             .unwrap();
     }
@@ -714,7 +723,7 @@ mod tests {
         db_connection
             .execute_batch(
                 "INSERT INTO permission (person, permission_name, permission_item, permission_entity)
-                    VALUES (1, 'all', 'all', 1), (1, 'r', 'products', NULL);
+                    VALUES (1, 'w', 'storages', 1), (1, 'w', 'products', NULL);
                  DELETE FROM entity WHERE entity_id = 1;",
             )
             .unwrap();
@@ -729,7 +738,7 @@ mod tests {
 
         assert_rejected(
             &db_connection,
-            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'r', 'products', 99)",
+            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'r', 'storages', 99)",
             "FOREIGN KEY constraint failed",
         );
     }
@@ -759,14 +768,16 @@ mod tests {
         db_connection
             .execute_batch(
                 "INSERT INTO permission (person, permission_name, permission_item, permission_entity)
-                    VALUES (1, 'r', 'products', NULL), (1, 'all', 'all', 1);",
+                    VALUES (1, 'w', 'products', NULL), (1, 'r', 'storages', 1);",
             )
             .unwrap();
 
-        // Duplicates are rejected, including with a NULL entity (all entities).
+        // Duplicates are rejected, including with a NULL entity (the products),
+        // and one permission per item and entity: w includes r.
         for sql in [
-            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'r', 'products', NULL)",
-            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'all', 'all', 1)",
+            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'w', 'products', NULL)",
+            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'r', 'storages', 1)",
+            "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'w', 'storages', 1)",
         ] {
             assert_rejected(&db_connection, sql, "UNIQUE constraint failed");
         }
@@ -774,7 +785,7 @@ mod tests {
         // REPLACE, used when saving a person's permissions, keeps a single row.
         db_connection
             .execute(
-                "REPLACE INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'r', 'products', NULL)",
+                "REPLACE INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'w', 'products', NULL)",
                 [],
             )
             .unwrap();
@@ -785,18 +796,18 @@ mod tests {
     }
 
     #[test]
-    fn base_data_permissions_are_not_duplicated_at_each_startup() {
+    fn base_data_admin_is_not_duplicated_at_each_startup() {
         let mut db_connection = constraints_db();
-        let count_permissions = |db_connection: &Connection| -> i64 {
+        let count_admins = |db_connection: &Connection| -> i64 {
             db_connection
-                .query_row("SELECT COUNT(*) FROM permission", [], |row| row.get(0))
+                .query_row("SELECT COUNT(*) FROM admin", [], |row| row.get(0))
                 .unwrap()
         };
         populate_db_with_base_data(&mut db_connection).unwrap();
-        let first = count_permissions(&db_connection);
+        assert_eq!(count_admins(&db_connection), 1);
         create_tables(&mut db_connection).unwrap();
         populate_db_with_base_data(&mut db_connection).unwrap();
-        assert_eq!(count_permissions(&db_connection), first);
+        assert_eq!(count_admins(&db_connection), 1);
     }
 
     #[test]

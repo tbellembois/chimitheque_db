@@ -1,4 +1,4 @@
-use crate::{entity::Entity, permission::Permission, reference::Reference, storage::Storage};
+use crate::{entity::Entity, reference::Reference, storage::Storage};
 use chimitheque_types::sortorder::SortOrder;
 use chimitheque_types::{
     entity::Entity as EntityStruct, requestfilter::RequestFilter,
@@ -104,35 +104,17 @@ pub fn get_store_locations(
         SortOrder::Desc => Order::Desc,
     };
 
-    // Subquery for permissions to reduce rows early.
+    // The store locations of the entities whose storages the person can
+    // read.
     let permission_subquery = Query::select()
         .expr(Expr::col((
             StoreLocation::Table,
             StoreLocation::StoreLocationId,
         )))
         .from(StoreLocation::Table)
-        .join_as(
-            JoinType::InnerJoin,
-            Permission::Table,
-            Alias::new("perm"),
-            Expr::col((Alias::new("perm"), Alias::new("person")))
-                .eq(person_id)
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_item")))
-                        .is_in(["all", "storages"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_name")))
-                        .is_in(["r", "w", "all"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                        .equals((StoreLocation::Table, StoreLocation::Entity))
-                        .or(
-                            Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                                .is_null(),
-                        ),
-                ),
+        .and_where(
+            Expr::col((StoreLocation::Table, StoreLocation::Entity))
+                .in_subquery(crate::permission::storage_entity_ids(person_id, false)),
         )
         .to_owned();
 

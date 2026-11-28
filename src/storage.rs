@@ -37,7 +37,6 @@ use crate::{
     entity::Entity,
     hazardstatement::HazardStatement,
     name::Name,
-    permission::Permission,
     person::Person,
     precautionarystatement::PrecautionaryStatement,
     producer::Producer,
@@ -472,7 +471,7 @@ pub fn get_storages(
         SortOrder::Desc => Order::Desc,
     };
 
-    // Create a subquery for permission filtering
+    // The storages of the entities whose storages the person can read.
     let permission_subquery = Query::select()
         .expr(Expr::col((Storage::Table, Storage::StorageId)))
         .from(Storage::Table)
@@ -490,28 +489,9 @@ pub fn get_storages(
             Expr::col((StoreLocation::Table, StoreLocation::Entity))
                 .equals((Entity::Table, Entity::EntityId)),
         )
-        .join_as(
-            JoinType::InnerJoin,
-            Permission::Table,
-            Alias::new("perm"),
-            Expr::col((Alias::new("perm"), Alias::new("person")))
-                .eq(person_id)
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_item")))
-                        .is_in(["all", "storages"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_name")))
-                        .is_in(["r", "w", "all"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                        .equals((StoreLocation::Table, StoreLocation::Entity))
-                        .or(
-                            Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                                .is_null(),
-                        ),
-                ),
+        .and_where(
+            Expr::col((StoreLocation::Table, StoreLocation::Entity))
+                .in_subquery(crate::permission::storage_entity_ids(person_id, false)),
         )
         .to_owned();
 

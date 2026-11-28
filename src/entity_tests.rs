@@ -49,8 +49,8 @@ mod tests {
     fn test_get_entities_permissions() {
         let db = crate::test_utils::init_test_with_fixture();
 
-        // A permission on the entities gives those entities: the admin all,
-        // the managers and members their entity, the others none.
+        // The admin reads all the entities, the managers and members their
+        // entities, the others none.
         for (person_id, expected) in [
             (ADMIN, vec!["Biology", "Chemistry", "Physics"]),
             (CHEMISTRY_MANAGER, vec!["Chemistry"]),
@@ -58,9 +58,8 @@ mod tests {
             (BIOLOGY_MANAGER, vec!["Biology"]),
             (BIOLOGY_USER, vec!["Biology"]),
             (NEW_USER, vec![]),
-            // Reading the storages of all the entities is not reading them.
-            (ALL_READER, vec![]),
-            (PRODUCT_EDITOR, vec![]),
+            (ALL_READER, vec!["Biology", "Chemistry"]),
+            (PRODUCT_EDITOR, vec!["Chemistry"]),
         ] {
             let (entities, count) = get_entities(&db, RequestFilter::default(), person_id).unwrap();
             assert_eq!(count, expected.len(), "{person_id}");
@@ -148,8 +147,8 @@ mod tests {
         assert_eq!(entity(2).managers.as_ref().unwrap()[0].person_id, Some(4));
         assert!(entity(3).managers.is_none());
 
-        // Chemistry: 2 members, 4 store locations.
-        assert_eq!(entity(1).entity_nb_people, Some(2));
+        // Chemistry: 4 members, 4 store locations.
+        assert_eq!(entity(1).entity_nb_people, Some(4));
         assert_eq!(entity(1).entity_nb_store_locations, Some(4));
         assert_eq!(entity(3).entity_nb_people, Some(0));
     }
@@ -174,14 +173,12 @@ mod tests {
             ),
             1
         );
-        // chemistry.user manages it, with the manager permission.
+        // chemistry.user manages it: a manager has no permission, their
+        // former ones are deleted.
         assert_eq!(manager_ids(&db, 4), [3]);
         assert_eq!(
-            count(
-                &db,
-                "SELECT COUNT(*) FROM permission WHERE person = 3 AND permission_name = 'all' AND permission_item = 'all' AND permission_entity = 4"
-            ),
-            1
+            count(&db, "SELECT COUNT(*) FROM permission WHERE person = 3"),
+            0
         );
     }
 
@@ -214,14 +211,16 @@ mod tests {
         tx.commit().unwrap();
 
         assert_eq!(manager_ids(&db, 1), [3, 5]);
-        // The manager permission of the former manager is removed.
+        // The new managers have no permission any more.
         assert_eq!(
             count(
                 &db,
-                "SELECT COUNT(*) FROM permission WHERE person = 2 AND permission_name = 'all' AND permission_entity = 1"
+                "SELECT COUNT(*) FROM permission WHERE person IN (3, 5)"
             ),
             0
         );
+        // The former manager stays a member, with no permission.
+        assert!(crate::person::is_person_member_of(&db, 2, 1).unwrap());
     }
 
     #[test]

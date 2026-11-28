@@ -182,8 +182,8 @@ mod tests {
             assert_stock(&stock_lines(&db, ETHANOL, person_id), expected);
         }
 
-        // A permission on another item, or a n permission, gives nothing.
-        set_permissions(&db, &[("all", "products", None), ("n", "storages", None)]);
+        // A permission on another item gives nothing.
+        set_permissions(&db, &[("w", "products", None), ("r", "rproducts", None)]);
         assert_stock(&stock_lines(&db, ETHANOL, NEW_USER), &[]);
     }
 
@@ -191,15 +191,13 @@ mod tests {
     fn test_compute_stock_with_several_matching_permissions() {
         let db = crate::test_utils::init_test_with_fixture();
 
-        // Two permissions on Chemistry, one on all the entities: each storage
-        // is counted once.
+        // An admin, with permissions on Chemistry and Biology: each storage is
+        // counted once.
+        db.execute("INSERT INTO admin (admin_person_id) VALUES (6)", [])
+            .unwrap();
         set_permissions(
             &db,
-            &[
-                ("w", "storages", Some(1)),
-                ("r", "all", Some(1)),
-                ("r", "storages", None),
-            ],
+            &[("w", "storages", Some(1)), ("r", "storages", Some(2))],
         );
         assert_stock(
             &stock_lines(&db, ETHANOL, 6),

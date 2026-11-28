@@ -11,7 +11,6 @@ use crate::{
     hazardstatement::HazardStatement,
     linearformula::LinearFormula,
     name::Name,
-    permission::Permission,
     person::{Person, PersonWrapper},
     physicalstate::PhysicalState,
     precautionarystatement::PrecautionaryStatement,
@@ -396,24 +395,10 @@ fn populate_product_availability(
                 Expr::col((Entitypeople::Table, Entitypeople::EntitypeoplePersonId))
                     .equals((Person::Table, Person::PersonId)),
             )
-            //
-            // permissions
-            //
-            .join_as(
-                JoinType::InnerJoin,
-                Permission::Table,
-                Alias::new("perm"),
-                Expr::col((Alias::new("perm"), Alias::new("person")))
-                    .eq(person_id)
-                    .and(
-                        Expr::col((Alias::new("perm"), Alias::new("permission_item")))
-                            .is_in(["all", "storages"]),
-                    )
-                    .and(
-                        Expr::col((Alias::new("perm"), Alias::new("permission_name")))
-                            .is_in(["r", "w", "all"]),
-                    ),
-            )
+            // The availability is shown to the people who can read storages.
+            .and_where(Expr::exists(crate::permission::storage_entity_ids(
+                person_id, false,
+            )))
             //
             // product
             //
@@ -491,28 +476,9 @@ fn populate_product_sl(
                 Expr::col((StoreLocation::Table, StoreLocation::Entity))
                     .equals((Entity::Table, Entity::EntityId)),
             )
-            .join_as(
-                JoinType::InnerJoin,
-                Permission::Table,
-                Alias::new("perm"),
-                Expr::col((Alias::new("perm"), Alias::new("person")))
-                    .eq(person_id)
-                    .and(
-                        Expr::col((Alias::new("perm"), Alias::new("permission_item")))
-                            .is_in(["all", "storages"]),
-                    )
-                    .and(
-                        Expr::col((Alias::new("perm"), Alias::new("permission_name")))
-                            .is_in(["r", "w", "all"]),
-                    )
-                    .and(
-                        Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                            .equals(Entity::EntityId)
-                            .or(
-                                Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                                    .is_null(),
-                            ),
-                    ),
+            .and_where(
+                Expr::col((Entity::Table, Entity::EntityId))
+                    .in_subquery(crate::permission::storage_entity_ids(person_id, false)),
             )
             .and_where(Expr::col(Storage::Product).eq(product_id))
             .build_rusqlite(SqliteQueryBuilder);
@@ -588,30 +554,9 @@ fn populate_product_sc(
             .conditions(
                 !total,
                 |q| {
-                    q.join_as(
-                        JoinType::InnerJoin,
-                        Permission::Table,
-                        Alias::new("perm"),
-                        Expr::col((Alias::new("perm"), Alias::new("person")))
-                            .eq(person_id)
-                            .and(
-                                Expr::col((Alias::new("perm"), Alias::new("permission_item")))
-                                    .is_in(["all", "storages"]),
-                            )
-                            .and(
-                                Expr::col((Alias::new("perm"), Alias::new("permission_name")))
-                                    .is_in(["r", "w", "all"]),
-                            )
-                            .and(
-                                Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                                    .equals(Entity::EntityId)
-                                    .or(Expr::col(Entity::EntityId).is_null()) // products with no storages for non admins
-                                    .or(Expr::col((
-                                        Alias::new("perm"),
-                                        Alias::new("permission_entity"),
-                                    ))
-                                    .is_null()),
-                            ),
+                    q.and_where(
+                        Expr::col((Entity::Table, Entity::EntityId))
+                            .in_subquery(crate::permission::storage_entity_ids(person_id, false)),
                     );
                 },
                 |_| {},
@@ -1331,47 +1276,10 @@ pub fn get_products(
         SortOrder::Desc => Order::Desc,
     };
 
-    // Create a subquery for permission filtering
-    let permission_subquery = Query::select()
-        .expr(Expr::col((Product::Table, Product::ProductId)))
-        .from(Product::Table)
-        .join(
-            //storage
-            JoinType::LeftJoin,
-            Storage::Table,
-            Expr::col((Storage::Table, Storage::Product))
-                .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            // storelocation
-            JoinType::LeftJoin,
-            StoreLocation::Table,
-            Expr::col((Storage::Table, Storage::StoreLocation))
-                .equals((StoreLocation::Table, StoreLocation::StoreLocationId)),
-        )
-        .join(
-            // entity
-            JoinType::LeftJoin,
-            Entity::Table,
-            Expr::col((StoreLocation::Table, StoreLocation::Entity))
-                .equals((Entity::Table, Entity::EntityId)),
-        )
-        .join_as(
-            JoinType::InnerJoin,
-            Permission::Table,
-            Alias::new("perm"),
-            Expr::col((Alias::new("perm"), Alias::new("person")))
-                .eq(person_id)
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_item")))
-                        .is_in(["all", "products"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_name")))
-                        .is_in(["r", "w", "all"]),
-                ),
-        )
-        .to_owned();
+    // An admin, or a person with an entity, reads the products.
+    if !crate::permission::person_can_read_products(db_connection, person_id)? {
+        return Ok((vec![], 0));
+    }
 
     // Create common query statement.
     let mut expression = Query::select();
@@ -1583,8 +1491,6 @@ pub fn get_products(
                 Producttags::ProducttagsTagId,
             )),
         )
-        // Apply permission subquery as a filter.
-        .and_where(Expr::col((Product::Table, Product::ProductId)).in_subquery(permission_subquery))
         //
         // restricted products?
         //
@@ -3173,6 +3079,22 @@ pub fn product_has_storages(
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     Ok(db_connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM storage WHERE product = ?1)",
+        [product_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Returns whether the product is restricted; false for an unknown product.
+///
+/// # Errors
+///
+/// Returns an error if the query fails.
+pub fn product_is_restricted(
+    db_connection: &Connection,
+    product_id: u64,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(db_connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM product WHERE product_id = ?1 AND product_restricted = 1)",
         [product_id],
         |row| row.get(0),
     )?)

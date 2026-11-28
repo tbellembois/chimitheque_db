@@ -166,11 +166,23 @@ CREATE TABLE IF NOT EXISTS "unit" (
 
 CREATE TABLE IF NOT EXISTS "permission" (
 	"person"	INTEGER NOT NULL,
-	"permission_name"	TEXT NOT NULL CHECK ("permission_name" IN ('n', 'r', 'w', 'b', 'all')),
-	"permission_item"	TEXT NOT NULL CHECK ("permission_item" IN ('all', 'entities', 'products', 'rproducts', 'storages', 'store_locations')),
+	"permission_name"	TEXT NOT NULL CHECK ("permission_name" IN ('r', 'w')),
+	"permission_item"	TEXT NOT NULL CHECK ("permission_item" IN ('products', 'rproducts', 'storages')),
 	"permission_entity"	INTEGER,
+	-- r or w on the storages of an entity, w on the products, r on the
+	-- restricted products: products do not belong to an entity.
+	CHECK (("permission_item" = 'storages' AND "permission_entity" IS NOT NULL)
+		OR ("permission_item" = 'products' AND "permission_name" = 'w' AND "permission_entity" IS NULL)
+		OR ("permission_item" = 'rproducts' AND "permission_name" = 'r' AND "permission_entity" IS NULL)),
 	FOREIGN KEY("person") REFERENCES "person"("person_id") ON DELETE CASCADE,
 	FOREIGN KEY("permission_entity") REFERENCES "entity"("entity_id") ON DELETE CASCADE
+) STRICT;
+
+-- admins: they can do everything, and have no permission
+CREATE TABLE IF NOT EXISTS "admin" (
+	"admin_person_id"	INTEGER NOT NULL,
+	PRIMARY KEY("admin_person_id"),
+	FOREIGN KEY("admin_person_id") REFERENCES "person"("person_id") ON DELETE CASCADE
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "entity" (
@@ -396,9 +408,9 @@ CREATE INDEX IF NOT EXISTS idx_productprecautionarystatements_precautionary ON p
 CREATE INDEX IF NOT EXISTS idx_productclassesofcompounds_coc ON productclassesofcompounds (productclassesofcompounds_class_of_compound_id, productclassesofcompounds_product_id);
 
 -- permissions
--- One row per (person, name, item, entity). A NULL entity (all entities) counts
--- as one value, which a plain UNIQUE constraint would not do.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_unique ON permission (person, permission_name, permission_item, IFNULL(permission_entity, -1));
+-- One row per (person, item, entity): w includes r. A NULL entity (the
+-- products) counts as one value, which a plain UNIQUE constraint would not do.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_unique ON permission (person, permission_item, IFNULL(permission_entity, -1));
 CREATE INDEX IF NOT EXISTS idx_permission_fast ON permission (person, permission_item, permission_name);
 CREATE INDEX IF NOT EXISTS idx_permission_item ON permission (permission_item);
 CREATE INDEX IF NOT EXISTS idx_permission_name ON permission (permission_name);

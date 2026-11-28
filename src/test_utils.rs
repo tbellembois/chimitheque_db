@@ -32,22 +32,21 @@ pub fn init_test() -> Connection {
 /// The people of the test fixture (`resources/test_fixture.sql`), by profile.
 #[cfg(test)]
 pub mod profiles {
-    /// The admin: all on all the entities.
+    /// The admin, in the `admin` table.
     pub const ADMIN: u64 = 1;
-    /// Manager of Chemistry (1): all on Chemistry.
+    /// Manager of Chemistry (1).
     pub const CHEMISTRY_MANAGER: u64 = 2;
-    /// Member of Chemistry: reads its entity, writes its storages.
+    /// Member of Chemistry: writes its storages.
     pub const CHEMISTRY_USER: u64 = 3;
-    /// Manager of Biology (2): all on Biology.
+    /// Manager of Biology (2).
     pub const BIOLOGY_MANAGER: u64 = 4;
-    /// Member of Biology: reads its entity and storages, and the restricted
-    /// products.
+    /// Member of Biology: reads its storages, and the restricted products.
     pub const BIOLOGY_USER: u64 = 5;
-    /// No entity: reads the products only, as a new user.
+    /// No entity: no access, as a new user.
     pub const NEW_USER: u64 = 6;
-    /// No entity: reads the products, and the storages of all the entities.
+    /// Member of Chemistry and Biology: reads their storages.
     pub const ALL_READER: u64 = 7;
-    /// No entity: writes the products, and so reads the restricted ones.
+    /// Member of Chemistry: writes the products.
     pub const PRODUCT_EDITOR: u64 = 8;
 
     /// All the profiles.

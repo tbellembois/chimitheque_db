@@ -8,9 +8,12 @@
 --   3 chemistry.user     member of Chemistry: writes its storages
 --   4 biology.manager    manager of Biology (2)
 --   5 biology.user       member of Biology: reads its storages, and the restricted products
---   6 new.user           no entity: reads the products only
---   7 all.reader         no entity: reads the products, and the storages of all the entities
---   8 product.editor     no entity: writes the products (and so reads the restricted ones)
+--   6 new.user           no entity: no access
+--   7 all.reader         member of Chemistry and Biology: reads their storages
+--   8 product.editor     member of Chemistry: writes the products
+--
+-- Members read the products, their entities and their people. Admins and
+-- managers have no permission: their rights come from their role.
 --
 -- Entities: 1 Chemistry, 2 Biology, 3 Physics (no member, no store location).
 --
@@ -54,20 +57,15 @@ INSERT INTO person (person_id, person_email) VALUES
 
 -- Members, and managers.
 INSERT INTO personentities (personentities_person_id, personentities_entity_id) VALUES
-    (2, 1), (3, 1), (4, 2), (5, 2);
+    (2, 1), (3, 1), (4, 2), (5, 2), (7, 1), (7, 2), (8, 1);
 INSERT INTO entitypeople (entitypeople_entity_id, entitypeople_person_id) VALUES
     (1, 2), (2, 4);
 
--- Permissions, as a person save writes them: reading the products for
--- everyone, reading the entities of the members, all on the managed entities.
+-- Permissions of the regular people.
 INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES
-    (2, 'r', 'products', NULL), (2, 'r', 'entities', 1), (2, 'all', 'all', 1),
-    (3, 'r', 'products', NULL), (3, 'r', 'entities', 1), (3, 'w', 'storages', 1),
-    (4, 'r', 'products', NULL), (4, 'r', 'entities', 2), (4, 'all', 'all', 2),
-    (5, 'r', 'products', NULL), (5, 'r', 'entities', 2), (5, 'r', 'storages', 2),
-    (5, 'r', 'rproducts', NULL),
-    (6, 'r', 'products', NULL),
-    (7, 'r', 'products', NULL), (7, 'r', 'storages', NULL),
+    (3, 'w', 'storages', 1),
+    (5, 'r', 'storages', 2), (5, 'r', 'rproducts', NULL),
+    (7, 'r', 'storages', 1), (7, 'r', 'storages', 2),
     (8, 'w', 'products', NULL);
 
 -- Store locations, with the full paths create_update_store_location writes.

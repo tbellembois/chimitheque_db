@@ -5,22 +5,30 @@ mod tests {
     use crate::person::*;
     use crate::test_utils::{init_test_with_fixture, profiles::*};
     use chimitheque_types::entity::Entity;
+    use chimitheque_types::permission::{PermissionItem, PermissionName};
     use rusqlite::Connection;
 
     // See the fixture description in resources/test_fixture.sql. The people
-    // with no entity: the admin, new.user, all.reader and product.editor.
-    const NO_ENTITY: [u64; 4] = [ADMIN, NEW_USER, ALL_READER, PRODUCT_EDITOR];
+    // with no entity: the admin and new.user.
+    const NO_ENTITY: [u64; 2] = [ADMIN, NEW_USER];
+    const CHEMISTRY: [u64; 4] = [
+        CHEMISTRY_MANAGER,
+        CHEMISTRY_USER,
+        ALL_READER,
+        PRODUCT_EDITOR,
+    ];
+    const BIOLOGY: [u64; 3] = [BIOLOGY_MANAGER, BIOLOGY_USER, ALL_READER];
 
     fn count(db: &Connection, sql: &str, params: impl rusqlite::Params) -> i64 {
         db.query_row(sql, params, |row| row.get(0)).unwrap()
     }
 
-    fn has_manager_permission(db: &Connection, person_id: u64, entity_id: u64) -> bool {
+    fn count_permissions(db: &Connection, person_id: u64) -> i64 {
         count(
             db,
-            "SELECT COUNT(*) FROM permission WHERE person = ?1 AND permission_name = 'all' AND permission_item = 'all' AND permission_entity = ?2",
-            [person_id, entity_id],
-        ) == 1
+            "SELECT COUNT(*) FROM permission WHERE person = ?1",
+            [person_id],
+        )
     }
 
     // The sorted ids of the people the person gets with the filter.
@@ -50,20 +58,24 @@ mod tests {
     #[test]
     fn test_get_people_permissions() {
         let db = init_test_with_fixture();
-        let chemistry = sorted([&[CHEMISTRY_MANAGER, CHEMISTRY_USER][..], &NO_ENTITY].concat());
-        let biology = sorted([&[BIOLOGY_MANAGER, BIOLOGY_USER][..], &NO_ENTITY].concat());
+        let chemistry = sorted(CHEMISTRY.to_vec());
+        let biology = sorted(BIOLOGY.to_vec());
+        let with_no_entity = |ids: &[u64]| sorted([ids, &NO_ENTITY].concat());
+        let mut chemistry_and_biology = [CHEMISTRY.to_vec(), BIOLOGY.to_vec()].concat();
+        chemistry_and_biology.sort_unstable();
+        chemistry_and_biology.dedup();
 
-        // A permission on the entities gives the people of those entities;
-        // the people with no entity are seen by everyone.
+        // The people of the entities of the person; the people with no entity
+        // only for the admins and the managers.
         for (person_id, expected) in [
             (ADMIN, (1..=8).collect()),
-            (CHEMISTRY_MANAGER, chemistry.clone()),
-            (CHEMISTRY_USER, chemistry),
-            (BIOLOGY_MANAGER, biology.clone()),
+            (CHEMISTRY_MANAGER, with_no_entity(&CHEMISTRY)),
+            (CHEMISTRY_USER, chemistry.clone()),
+            (BIOLOGY_MANAGER, with_no_entity(&BIOLOGY)),
             (BIOLOGY_USER, biology),
-            (NEW_USER, NO_ENTITY.to_vec()),
-            (ALL_READER, NO_ENTITY.to_vec()),
-            (PRODUCT_EDITOR, NO_ENTITY.to_vec()),
+            (NEW_USER, vec![]),
+            (ALL_READER, chemistry_and_biology),
+            (PRODUCT_EDITOR, chemistry),
         ] {
             assert_eq!(
                 people_ids(&db, &RequestFilter::default(), person_id),
@@ -81,12 +93,10 @@ mod tests {
             entity: Some(1),
             ..Default::default()
         };
-        assert_eq!(
-            people_ids(&db, &filter, ADMIN),
-            [CHEMISTRY_MANAGER, CHEMISTRY_USER]
-        );
-        // Not more than what the person can see.
-        assert_eq!(people_ids(&db, &filter, BIOLOGY_MANAGER), [0u64; 0]);
+        assert_eq!(people_ids(&db, &filter, ADMIN), sorted(CHEMISTRY.to_vec()));
+        // Not more than what the person can see: all.reader is in Biology too.
+        assert_eq!(people_ids(&db, &filter, BIOLOGY_MANAGER), [ALL_READER]);
+        assert_eq!(people_ids(&db, &filter, BIOLOGY_USER), [ALL_READER]);
 
         let filter = RequestFilter {
             search: Some("biology".to_string()),
@@ -126,7 +136,8 @@ mod tests {
         };
         assert_eq!(entity_ids(&person.entities), [1]);
         assert_eq!(entity_ids(&person.managed_entities), [1]);
-        assert_eq!(person.permissions.as_ref().unwrap().len(), 3);
+        // A manager has no permission: their rights come from their role.
+        assert!(person.permissions.is_none());
 
         let filter = RequestFilter {
             id: Some(ADMIN),
@@ -157,7 +168,8 @@ mod tests {
 
         assert_eq!(person_id, 9);
         assert_eq!(member_entity_ids(&db, 9).unwrap(), [2]);
-        // The given permission, plus reading the products and the entity.
+        // The given permission only: reading the products and the entity comes
+        // with the membership.
         let mut permissions: Vec<(String, String, Option<u64>)> = person_permissions(&db, 9)
             .unwrap()
             .into_iter()
@@ -172,11 +184,7 @@ mod tests {
         permissions.sort();
         assert_eq!(
             permissions,
-            [
-                ("r".to_string(), "entities".to_string(), Some(2)),
-                ("r".to_string(), "products".to_string(), None),
-                ("w".to_string(), "storages".to_string(), Some(2)),
-            ]
+            [("w".to_string(), "storages".to_string(), Some(2))]
         );
     }
 
@@ -201,12 +209,8 @@ mod tests {
 
         assert_eq!(member_entity_ids(&db, CHEMISTRY_USER).unwrap(), [2]);
         let permissions = person_permissions(&db, CHEMISTRY_USER).unwrap();
-        assert_eq!(permissions.len(), 3);
-        assert!(
-            !permissions
-                .iter()
-                .any(|permission| permission.permission_entity == Some(1))
-        );
+        assert_eq!(permissions.len(), 1);
+        assert_eq!(permissions[0].permission_entity, Some(2));
     }
 
     #[test]
@@ -224,21 +228,22 @@ mod tests {
         };
         create_update_person(&mut db, person).unwrap();
 
-        assert!(has_manager_permission(&db, CHEMISTRY_MANAGER, 1));
-        assert!(!has_manager_permission(&db, CHEMISTRY_MANAGER, 2));
         assert_eq!(managed_entity_ids(&db, CHEMISTRY_MANAGER).unwrap(), [1]);
+        assert_eq!(count_permissions(&db, CHEMISTRY_MANAGER), 0);
     }
 
     #[test]
     fn test_set_and_unset_person_manager() {
         let mut db = init_test_with_fixture();
 
-        // chemistry.user becomes a manager of Chemistry.
+        // chemistry.user becomes a manager of Chemistry, and loses their
+        // permissions: a manager's rights come from their role.
+        assert_eq!(count_permissions(&db, CHEMISTRY_USER), 1);
         let tx = db.transaction().unwrap();
         set_person_manager(&tx, CHEMISTRY_USER, 1).unwrap();
         tx.commit().unwrap();
         assert!(is_person_manager(&db, CHEMISTRY_USER, 1).unwrap());
-        assert!(has_manager_permission(&db, CHEMISTRY_USER, 1));
+        assert_eq!(count_permissions(&db, CHEMISTRY_USER), 0);
 
         // new.user, with no entity, also becomes a member.
         let tx = db.transaction().unwrap();
@@ -251,7 +256,6 @@ mod tests {
         unset_person_manager(&tx, CHEMISTRY_MANAGER, 1).unwrap();
         tx.commit().unwrap();
         assert!(!is_person_manager(&db, CHEMISTRY_MANAGER, 1).unwrap());
-        assert!(!has_manager_permission(&db, CHEMISTRY_MANAGER, 1));
         assert!(is_person_member_of(&db, CHEMISTRY_MANAGER, 1).unwrap());
     }
 
@@ -338,7 +342,7 @@ mod tests {
 
         assert!(is_person_member_of(&db, CHEMISTRY_USER, 1).unwrap());
         assert!(!is_person_member_of(&db, CHEMISTRY_USER, 2).unwrap());
-        assert!(!is_person_member_of(&db, ALL_READER, 1).unwrap());
+        assert!(!is_person_member_of(&db, NEW_USER, 1).unwrap());
         assert_eq!(member_entity_ids(&db, BIOLOGY_USER).unwrap(), [2]);
         assert_eq!(member_entity_ids(&db, NEW_USER).unwrap(), [0u64; 0]);
     }
@@ -347,13 +351,17 @@ mod tests {
     fn test_person_permissions() {
         let db = init_test_with_fixture();
 
-        // new.user only reads the products.
-        let permissions = person_permissions(&db, NEW_USER).unwrap();
+        // product.editor writes the products.
+        let permissions = person_permissions(&db, PRODUCT_EDITOR).unwrap();
         assert_eq!(permissions.len(), 1);
-        assert_eq!(permissions[0].permission_name, PermissionName::Read);
+        assert_eq!(permissions[0].permission_name, PermissionName::Write);
         assert_eq!(permissions[0].permission_item, PermissionItem::Products);
         assert_eq!(permissions[0].permission_entity, None);
 
+        // Admins, managers and new users have none.
+        for person_id in [ADMIN, CHEMISTRY_MANAGER, NEW_USER] {
+            assert_eq!(person_permissions(&db, person_id).unwrap().len(), 0);
+        }
         assert_eq!(person_permissions(&db, ALL_READER).unwrap().len(), 2);
         assert_eq!(person_permissions(&db, 999).unwrap().len(), 0);
     }
@@ -372,5 +380,15 @@ mod tests {
             !person_email_exists(&db, "chemistry.user@example.com", Some(CHEMISTRY_USER)).unwrap()
         );
         assert!(!person_email_exists(&db, "unknown@example.com", None).unwrap());
+    }
+
+    #[test]
+    fn test_person_exists() {
+        let db = init_test_with_fixture();
+
+        for person_id in ALL {
+            assert!(person_exists(&db, person_id).unwrap(), "{person_id}");
+        }
+        assert!(!person_exists(&db, 999).unwrap());
     }
 }

@@ -10,7 +10,6 @@
 pub mod bookmark;
 /// Storage borrowings.
 pub mod borrowing;
-pub mod casbin;
 /// CAS numbers.
 pub mod casnumber;
 /// Product categories.

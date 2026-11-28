@@ -1,13 +1,12 @@
 use chimitheque_types::sortorder::SortOrder;
 use chimitheque_types::{
-    permission::{Permission as PermissionStruct, PermissionItem, PermissionName},
-    person::Person as PersonStruct,
+    permission::Permission as PermissionStruct, person::Person as PersonStruct,
     requestfilter::RequestFilter,
 };
 use log::debug;
 use rusqlite::{Connection, Row, Transaction};
 use sea_query::{
-    Alias, Expr, ExprTrait, Iden, JoinType, Order, Query, SimpleExpr, SqliteQueryBuilder, Value,
+    Alias, Expr, ExprTrait, Iden, JoinType, Order, Query, SimpleExpr, SqliteQueryBuilder,
 };
 use sea_query_rusqlite::{RusqliteBinder, RusqliteValues};
 use serde::Serialize;
@@ -30,6 +29,15 @@ pub enum Person {
     PersonId,
     /// The `person_email` column.
     PersonEmail,
+}
+
+/// Table and column names of the `admin` table, for `sea_query`.
+#[derive(Iden)]
+pub enum Admin {
+    /// The table.
+    Table,
+    /// The `admin_person_id` column.
+    AdminPersonId,
 }
 
 /// A person read from a database row.
@@ -258,60 +266,37 @@ pub fn get_people(
         SortOrder::Desc => Order::Desc,
     };
 
-    // Subquery for people with not entity.
-    let orphan_people_subquery = Query::select()
-        .expr(Expr::col((Person::Table, Person::PersonId)))
-        .from(Person::Table)
-        .and_where(
-            Expr::col((Person::Table, Person::PersonId)).not_in_subquery(
-                Query::select()
-                    .expr(Expr::col((
-                        Personentities::Table,
-                        Personentities::PersonentitiesPersonId,
-                    )))
-                    .from(Personentities::Table)
-                    .take(),
-            ),
-        )
-        .to_owned();
-
-    // Subquery for permissions to reduce rows early.
-    let permission_subquery = Query::select()
-        .expr(Expr::col((Person::Table, Person::PersonId)))
-        .from(Person::Table)
-        .join(
-            JoinType::LeftJoin,
-            Personentities::Table,
-            Expr::col((
+    // The people of the entities the person belongs to (all the entities for
+    // an admin), and, for an admin or a manager, the people with no entity yet.
+    let mut visible = Expr::col((Person::Table, Person::PersonId)).in_subquery(
+        Query::select()
+            .column((
                 Personentities::Table,
                 Personentities::PersonentitiesPersonId,
             ))
-            .equals((Person::Table, Person::PersonId)),
-        )
-        .join_as(
-            JoinType::InnerJoin,
-            Permission::Table,
-            Alias::new("perm"),
-            Expr::col((Alias::new("perm"), Alias::new("person")))
-                .eq(person_id)
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_item")))
-                        .is_in(["all", "entities"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_name")))
-                        .is_in(["r", "w", "all"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                        .equals(Personentities::PersonentitiesEntityId)
-                        .or(
-                            Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                                .is_null(),
-                        ),
-                ),
-        )
-        .to_owned();
+            .from(Personentities::Table)
+            .and_where(
+                Expr::col((
+                    Personentities::Table,
+                    Personentities::PersonentitiesEntityId,
+                ))
+                .in_subquery(crate::permission::person_entity_ids(person_id)),
+            )
+            .take(),
+    );
+    if crate::permission::person_manages_entity(db_connection, person_id, None)? {
+        visible = visible.or(
+            Expr::col((Person::Table, Person::PersonId)).not_in_subquery(
+                Query::select()
+                    .column((
+                        Personentities::Table,
+                        Personentities::PersonentitiesPersonId,
+                    ))
+                    .from(Personentities::Table)
+                    .take(),
+            ),
+        );
+    }
 
     // Create common query statement.
     let mut binding = Query::select();
@@ -326,13 +311,7 @@ pub fn get_people(
             ))
             .equals((Person::Table, Person::PersonId)),
         )
-        // Apply subqueries as a filter.
-        .and_where(
-            Expr::col((Person::Table, Person::PersonId))
-                .in_subquery(permission_subquery)
-                .or(Expr::col((Person::Table, Person::PersonId))
-                    .in_subquery(orphan_people_subquery)),
-        );
+        .and_where(visible);
 
     // Apply filters.
     if let Some(entity) = filter.entity {
@@ -372,19 +351,10 @@ pub fn get_people(
             Expr::case(
                 Expr::exists(
                     Query::select()
-                        .expr(Expr::col((Permission::Table, Permission::PermissionItem)))
-                        .from(Permission::Table)
+                        .expr(Expr::val(1))
+                        .from(Admin::Table)
                         .and_where(
-                            Expr::col((Permission::Table, Permission::PermissionItem)).eq("all"),
-                        )
-                        .and_where(
-                            Expr::col((Permission::Table, Permission::PermissionName)).eq("all"),
-                        )
-                        .and_where(
-                            Expr::col((Permission::Table, Permission::PermissionEntity)).is_null(),
-                        )
-                        .and_where(
-                            Expr::col((Permission::Table, Permission::Person))
+                            Expr::col((Admin::Table, Admin::AdminPersonId))
                                 .equals((Person::Table, Person::PersonId)),
                         )
                         .take(),
@@ -458,42 +428,9 @@ fn create_update_person_permissions(
 
     _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
-    // Creating new permissions to append default and managed entities permissions.
-    let mut new_permissions = if let Some(permissions) = &person.permissions {
-        permissions.clone()
-    } else {
-        vec![]
-    };
-
-    // Appending default read products permissions.
-    new_permissions.push(PermissionStruct {
-        person: PersonStruct {
-            person_id: person.person_id,
-            ..Default::default()
-        },
-        permission_name: PermissionName::Read,
-        permission_item: PermissionItem::Products,
-        permission_entity: None,
-    });
-
-    // Appending permissions for the managed entities, as stored: managers are
-    // set on the entities, not from the saved person.
-    if let Some(person_id) = person.person_id {
-        for entity_id in managed_entity_ids(db_transaction, person_id)? {
-            new_permissions.push(PermissionStruct {
-                person: PersonStruct {
-                    person_id: Some(person_id),
-                    ..Default::default()
-                },
-                permission_name: PermissionName::All,
-                permission_item: PermissionItem::All,
-                permission_entity: Some(entity_id),
-            });
-        }
-    }
-
-    // Inserting permissions.
-    for perm in new_permissions {
+    // Inserting permissions: the rights given by the roles (admin, manager,
+    // member) are not stored.
+    for perm in person.permissions.iter().flatten() {
         let mut values: Vec<SimpleExpr> = vec![];
         let columns = [
             Permission::Person,
@@ -535,7 +472,7 @@ fn create_update_person_membership(
 
     _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
-    // Inserting new membership and the permission to read the entity..
+    // Inserting new membership.
     if let Some(entities) = &person.entities {
         for entity in entities {
             let mut values: Vec<SimpleExpr> = vec![];
@@ -549,33 +486,6 @@ fn create_update_person_membership(
 
             let (sql_query, sql_values) = Query::insert()
                 .into_table(Personentities::Table)
-                .columns(columns)
-                .values(values)?
-                .build_rusqlite(SqliteQueryBuilder);
-
-            debug!("sql_query: {}", sql_query.as_str());
-            debug!("sql_values: {sql_values:?}");
-
-            _ = db_transaction.execute(&sql_query, &*sql_values.as_params())?;
-
-            // --
-
-            let mut values: Vec<SimpleExpr> = vec![];
-            let columns = [
-                Permission::Person,
-                Permission::PermissionName,
-                Permission::PermissionItem,
-                Permission::PermissionEntity,
-            ];
-
-            values.push(person.person_id.into());
-            values.push(PermissionName::Read.to_string().into());
-            values.push(PermissionItem::Entities.to_string().into());
-            values.push(entity.entity_id.into());
-
-            let (sql_query, sql_values) = Query::insert()
-                .replace()
-                .into_table(Permission::Table)
                 .columns(columns)
                 .values(values)?
                 .build_rusqlite(SqliteQueryBuilder);
@@ -669,21 +579,11 @@ pub fn unset_person_manager(
 
     _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
-    // Removing the manager permissions.
-    let (delete_sql, delete_values) = Query::delete()
-        .from_table(Permission::Table)
-        .and_where(Expr::col(Permission::Person).eq(person_id))
-        .and_where(Expr::col(Permission::PermissionItem).eq("all"))
-        .and_where(Expr::col(Permission::PermissionName).eq("all"))
-        .and_where(Expr::col(Permission::PermissionEntity).eq(entity_id))
-        .build_rusqlite(SqliteQueryBuilder);
-
-    _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
-
     Ok(())
 }
 
-/// Makes the person a manager of the entity, and a member if not already.
+/// Makes the person a manager of the entity, and a member if not already. A
+/// manager's rights come from their role: their permissions are deleted.
 pub fn set_person_manager(
     db_transaction: &Transaction,
     person_id: u64,
@@ -739,30 +639,8 @@ pub fn set_person_manager(
 
     _ = db_transaction.execute(&sql_query, &*sql_values.as_params())?;
 
-    // Setting the manager permissions.
-    let columns = vec![
-        Permission::PermissionItem,
-        Permission::PermissionName,
-        Permission::PermissionEntity,
-        Permission::Person,
-    ];
-    let values = vec![
-        SimpleExpr::Value("all".into()),
-        SimpleExpr::Value("all".into()),
-        SimpleExpr::Value(entity_id.into()),
-        SimpleExpr::Value(person_id.into()),
-    ];
-
-    let (sql_query, sql_values) = Query::insert()
-        .into_table(Permission::Table)
-        .columns(columns)
-        .values(values)?
-        .build_rusqlite(SqliteQueryBuilder);
-
-    debug!("sql_query: {}", sql_query.as_str());
-    debug!("sql_values: {sql_values:?}");
-
-    _ = db_transaction.execute(&sql_query, &*sql_values.as_params())?;
+    // A manager has no permission.
+    db_transaction.execute("DELETE FROM permission WHERE person = ?1", [person_id])?;
 
     Ok(())
 }
@@ -772,104 +650,49 @@ pub fn get_admins(
     db_connection: &Connection,
 ) -> Result<Vec<PersonStruct>, Box<dyn std::error::Error + Send + Sync>> {
     debug!("get_admins");
-    // Create select query.
-    let (select_sql, select_values) = Query::select()
-        .from(Person::Table)
-        .columns([Person::PersonId, Person::PersonEmail])
-        .expr_as(true, Alias::new("is_admin"))
-        .join_as(
-            JoinType::InnerJoin,
-            Permission::Table,
-            Alias::new("perm"),
-            Expr::col((Alias::new("perm"), Alias::new("person")))
-                .equals((Person::Table, Person::PersonId))
-                .and(Expr::col((Alias::new("perm"), Alias::new("permission_item"))).eq("all"))
-                .and(Expr::col((Alias::new("perm"), Alias::new("permission_name"))).eq("all"))
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("person")))
-                        .equals((Person::Table, Person::PersonId)),
-                )
-                .and(Expr::col((Alias::new("perm"), Alias::new("permission_entity"))).is_null()),
-        )
-        .order_by(Person::PersonEmail, Order::Asc)
-        .group_by_col((Person::Table, Person::PersonId))
-        .build_rusqlite(SqliteQueryBuilder);
 
-    debug!("select_sql: {}", select_sql.as_str());
-    debug!("select_values: {select_values:?}");
+    let mut stmt = db_connection.prepare(
+        "SELECT person_id, person_email, 1 AS is_admin FROM person
+         JOIN admin ON admin.admin_person_id = person.person_id
+         ORDER BY person_email",
+    )?;
+    let rows = stmt.query_map([], |row| Ok(PersonWrapper::from(row)))?;
 
-    // Perform select query.
-    let mut stmt = db_connection.prepare(select_sql.as_str())?;
-    let rows = stmt.query_map(&*select_values.as_params(), |row| {
-        Ok(PersonWrapper::from(row))
-    })?;
-
-    // Build select result.
     let mut people = Vec::new();
     for maybe_person in rows {
-        let person = maybe_person?;
-
-        people.push(person.0);
+        people.push(maybe_person?.0);
     }
 
     Ok(people)
 }
 
-/// Makes the person an administrator.
+/// Makes the person an administrator. An admin can do everything: their
+/// permissions are deleted.
 pub fn set_person_admin(
     db_connection: &mut Connection,
     person_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("set_person_admin: {person_id:#?}");
 
-    if is_person_admin(db_connection, person_id)? {
-        return Ok(());
-    }
-
-    let columns = vec![
-        Permission::PermissionItem,
-        Permission::PermissionName,
-        Permission::PermissionEntity,
-        Permission::Person,
-    ];
-    let values = vec![
-        SimpleExpr::Value("all".into()),
-        SimpleExpr::Value("all".into()),
-        SimpleExpr::Value(Value::String(None)),
-        SimpleExpr::Value(person_id.into()),
-    ];
-
-    let (sql_query, sql_values) = Query::insert()
-        .replace()
-        .into_table(Permission::Table)
-        .columns(columns)
-        .values(values)?
-        .build_rusqlite(SqliteQueryBuilder);
-
-    debug!("sql_query: {}", sql_query.as_str());
-    debug!("sql_values: {sql_values:?}");
-
-    _ = db_connection.execute(&sql_query, &*sql_values.as_params())?;
+    let db_transaction = db_connection.transaction()?;
+    db_transaction.execute(
+        "INSERT OR IGNORE INTO admin (admin_person_id) VALUES (?1)",
+        [person_id],
+    )?;
+    db_transaction.execute("DELETE FROM permission WHERE person = ?1", [person_id])?;
+    db_transaction.commit()?;
 
     Ok(())
 }
 
-/// Removes the administrator permission of the person.
+/// Removes the person from the administrators.
 pub fn unset_person_admin(
     db_connection: &mut Connection,
     person_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("unset_person_admin: {person_id:#?}");
 
-    let (delete_sql, delete_values) = Query::delete()
-        .from_table(Permission::Table)
-        .and_where(Expr::col(Permission::Person).eq(person_id))
-        .and_where(Expr::col(Permission::PermissionItem).eq("all"))
-        .and_where(Expr::col(Permission::PermissionName).eq("all"))
-        .and_where(Expr::col(Permission::PermissionEntity).is_null())
-        .build_rusqlite(SqliteQueryBuilder);
-
-    _ = db_connection.execute(delete_sql.as_str(), &*delete_values.as_params())?;
+    db_connection.execute("DELETE FROM admin WHERE admin_person_id = ?1", [person_id])?;
 
     Ok(())
 }
@@ -881,29 +704,11 @@ pub fn is_person_admin(
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     debug!("is_admin: {person_id:#?}");
 
-    // Create select query to check if person is admin
-    let (sql, values) = Query::select()
-        .expr(Expr::col(Permission::PermissionItem).count())
-        .from(Permission::Table)
-        .and_where(Expr::col(Permission::Person).eq(person_id))
-        .and_where(Expr::col(Permission::PermissionItem).eq("all"))
-        .and_where(Expr::col(Permission::PermissionName).eq("all"))
-        .and_where(Expr::col(Permission::PermissionEntity).is_null())
-        .build_rusqlite(SqliteQueryBuilder);
-
-    debug!("sql: {}", sql.as_str());
-    debug!("values: {values:?}");
-
-    // Perform select query
-    let mut stmt = db_connection.prepare(sql.as_str())?;
-    let mut rows = stmt.query(&*values.as_params())?;
-    let count: i64 = if let Some(row) = rows.next()? {
-        row.get_unwrap(0)
-    } else {
-        0
-    };
-
-    Ok(count > 0)
+    Ok(db_connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM admin WHERE admin_person_id = ?1)",
+        [person_id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Returns whether the person manages the entity.
@@ -1000,6 +805,22 @@ pub fn person_email_exists(
     Ok(db_connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM person WHERE person_email = ?1 AND person_id IS NOT ?2)",
         rusqlite::params![person_email, except_person_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Returns whether the person exists.
+///
+/// # Errors
+///
+/// Returns an error if the query fails.
+pub fn person_exists(
+    db_connection: &Connection,
+    person_id: u64,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(db_connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM person WHERE person_id = ?1)",
+        [person_id],
         |row| row.get(0),
     )?)
 }

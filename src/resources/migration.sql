@@ -113,22 +113,15 @@ SELECT hazardstatement_id,
 	hazardstatement_cmr
 FROM Y.hazardstatement;
 
-INSERT INTO permission (
-	person,
-	permission_name,
-	permission_item,
-	permission_entity
-)
+-- The permissions of the previous version, converted at the end of this file,
+-- once the people, their entities and the managers are copied. An entity of -1
+-- means all the entities.
+CREATE TEMP TABLE old_permission AS
 SELECT person,
-	permission_perm_name,
-	permission_item_name,
-	permission_entity_id
+	permission_perm_name AS name,
+	permission_item_name AS item,
+	NULLIF(permission_entity_id, -1) AS entity
 FROM Y.permission;
-
-DELETE FROM permission WHERE permission_item = 'people';
-UPDATE permission
-SET permission_entity = NULL
-WHERE permission_entity == -1;
 
 -- Step 1: Try to insert normally
 INSERT OR IGNORE INTO person (person_id, person_email)
@@ -236,7 +229,13 @@ INSERT into product (
 	product_number_per_bag
 )
 SELECT product_id,
-	random(),
+	-- A consumable has a number per carton, a biological reagent a producer
+	-- reference; the other products are chemicals.
+	CASE
+		WHEN product_number_per_carton IS NOT NULL AND product_number_per_carton != 0 THEN 'cons'
+		WHEN producerref IS NOT NULL THEN 'bio'
+		ELSE 'chem'
+	END,
 	product_specificity,
 	product_msds,
 	product_restricted,
@@ -263,9 +262,6 @@ SELECT product_id,
 	product_number_per_bag
 FROM Y.product;
 
-UPDATE product SET product_type = 'cons' WHERE (product_number_per_carton IS NOT NULL AND product_number_per_carton != 0);
-UPDATE product SET product_type = 'bio' WHERE (producer_ref IS NOT NULL AND (product_number_per_carton IS NULL OR product_number_per_carton == 0));
-UPDATE product SET product_type = 'chem' WHERE (producer_ref IS NULL AND (product_number_per_carton IS NULL OR product_number_per_carton == 0));
 
 INSERT INTO productclassesofcompounds (
 	productclassesofcompounds_product_id,
@@ -445,21 +441,114 @@ SELECT tag_id,
 	tag_label
 FROM Y.tag;
 
-INSERT INTO unit (
-	unit_id,
-	unit_label,
-	unit_multiplier,
-	unit_type,
-	unit
-)
-SELECT unit_id,
-	unit_label,
-	unit_multiplier,
-	unit_type,
-	unit
-FROM Y.unit;
+-- Units: the units of a new database, with their ids (UNITS in
+-- chimitheque_defines: keep both lists the same). The units of the previous
+-- version had other ids, and wrong multipliers and parents: they are matched
+-- by label, and the copied products and storages are given the new ids.
+INSERT INTO unit (unit_id, unit_label, unit_multiplier, unit_type, unit) VALUES
+	(1, 'L', 1.0, 'quantity', NULL),
+	(2, 'mL', 0.001, 'quantity', 1),
+	(3, 'µL', 1.0e-06, 'quantity', 1),
+	(4, 'g', 1.0, 'quantity', NULL),
+	(5, 'kg', 1000.0, 'quantity', 4),
+	(7, 'mg', 0.001, 'quantity', 4),
+	(8, 'µg', 1.0e-06, 'quantity', 4),
+	(9, 'm', 1.0, 'quantity', NULL),
+	(10, 'dm', 0.1, 'quantity', 9),
+	(11, 'cm', 0.01, 'quantity', 9),
+	(12, 'K', 1.0, 'temperature', NULL),
+	(13, '°F', 255.928, 'temperature', 12),
+	(14, '°C', 274.15, 'temperature', 12),
+	(15, 'mM', 1.0, 'concentration', NULL),
+	(16, 'nM', 1.0e-06, 'concentration', 15),
+	(17, 'µM', 1.0e-03, 'concentration', 15),
+	(18, 'g/L', 1.0, 'concentration', NULL),
+	(19, 'ng/L', 1.0e-09, 'concentration', 18),
+	(20, 'µg/L', 1.0e-06, 'concentration', 18),
+	(21, 'mg/L', 1.0e-03, 'concentration', 18),
+	(22, '%', 1.0, 'concentration', NULL),
+	(23, 'X', 1.0, 'concentration', NULL),
+	(24, 'g/mol', 1.0, 'molecular_weight', NULL);
 
-INSERT INTO unit (unit_label, unit_multiplier, unit_type) VALUES ('g/mol', 1, 'molecular_weight');
+-- The units of the previous version unknown here, e.g. added by hand, are
+-- copied with a new id and no parent. A unit with an unknown type can not be:
+-- the products and storages using it lose their unit.
+INSERT INTO unit (unit_label, unit_multiplier, unit_type)
+SELECT unit_label, unit_multiplier, unit_type
+FROM Y.unit
+WHERE REPLACE(unit_label, '°K', 'K') NOT IN (SELECT unit_label FROM unit)
+	AND unit_type IN ('quantity', 'concentration', 'temperature', 'molecular_weight')
+	AND unit_multiplier > 0;
+
+-- The new id of each unit of the previous version.
+CREATE TEMP TABLE unit_map AS
+SELECT old_unit.unit_id AS old_id, new_unit.unit_id AS new_id
+FROM Y.unit old_unit
+JOIN unit new_unit ON new_unit.unit_label = REPLACE(old_unit.unit_label, '°K', 'K');
+
+UPDATE product
+SET unit_temperature = (SELECT new_id FROM unit_map WHERE old_id = product.unit_temperature)
+WHERE unit_temperature IS NOT NULL;
+
+UPDATE storage
+SET unit_quantity = (SELECT new_id FROM unit_map WHERE old_id = storage.unit_quantity),
+	unit_concentration = (SELECT new_id FROM unit_map WHERE old_id = storage.unit_concentration);
+
+DROP TABLE unit_map;
+
+-- Permissions: admins and managers have none, their rights come from their
+-- role; a person with no entity has no right. See PERMISSIONS.md.
+
+-- Admins: all on all the items of all the entities.
+INSERT OR IGNORE INTO admin (admin_person_id)
+SELECT DISTINCT person FROM old_permission
+WHERE name = 'all' AND item = 'all' AND entity IS NULL;
+
+-- The regular people: members of an entity, neither admin nor manager.
+CREATE TEMP TABLE regular_person AS
+SELECT DISTINCT personentities_person_id AS person FROM personentities
+WHERE personentities_person_id NOT IN (SELECT admin_person_id FROM admin)
+	AND personentities_person_id NOT IN (SELECT entitypeople_person_id FROM entitypeople);
+
+-- Their storages permissions, on their entities only: a permission on all the
+-- entities becomes one on each of their entities. One permission per entity,
+-- w first: w includes r.
+INSERT OR IGNORE INTO permission (person, permission_name, permission_item, permission_entity)
+SELECT DISTINCT o.person, 'w', 'storages', pe.personentities_entity_id
+FROM old_permission o
+JOIN regular_person r ON r.person = o.person
+JOIN personentities pe ON pe.personentities_person_id = o.person
+	AND (o.entity IS NULL OR o.entity = pe.personentities_entity_id)
+WHERE o.item IN ('storages', 'all') AND o.name IN ('w', 'all');
+
+INSERT OR IGNORE INTO permission (person, permission_name, permission_item, permission_entity)
+SELECT DISTINCT o.person, 'r', 'storages', pe.personentities_entity_id
+FROM old_permission o
+JOIN regular_person r ON r.person = o.person
+JOIN personentities pe ON pe.personentities_person_id = o.person
+	AND (o.entity IS NULL OR o.entity = pe.personentities_entity_id)
+WHERE o.item IN ('storages', 'all') AND o.name = 'r';
+
+-- Writing the products.
+INSERT OR IGNORE INTO permission (person, permission_name, permission_item, permission_entity)
+SELECT DISTINCT o.person, 'w', 'products', NULL
+FROM old_permission o
+JOIN regular_person r ON r.person = o.person
+WHERE o.item IN ('products', 'all') AND o.name IN ('w', 'all');
+
+-- Reading the restricted products: writing the products read them too in the
+-- previous version.
+INSERT OR IGNORE INTO permission (person, permission_name, permission_item, permission_entity)
+SELECT DISTINCT o.person, 'r', 'rproducts', NULL
+FROM old_permission o
+JOIN regular_person r ON r.person = o.person
+WHERE (o.item = 'rproducts' AND o.name IN ('r', 'w', 'all'))
+	OR (o.item IN ('products', 'all') AND o.name IN ('w', 'all'));
+
+-- Reading the products, the entities and the people comes with being a member;
+-- the other permissions (n, b, people, entities, store_locations) are dropped.
+DROP TABLE regular_person;
+DROP TABLE old_permission;
 
 PRAGMA user_version=10;
 PRAGMA foreign_keys=on;

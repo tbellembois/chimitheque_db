@@ -68,18 +68,19 @@ mod tests {
         let all = vec![1, 2, 3, 4, 5, 6];
         let not_restricted = vec![1, 2, 3, 5, 6];
 
-        // Everyone reads the products (they do not belong to an entity); the
-        // restricted Acetone (4) needs r on rproducts, writing the products,
-        // or the all item.
+        // The admin and the people with an entity read the products (they do
+        // not belong to an entity); the restricted Acetone (4) needs to be an
+        // admin, a manager, or r on rproducts: writing the products is not
+        // enough.
         for (person_id, expected) in [
             (ADMIN, all.clone()),
             (CHEMISTRY_MANAGER, all.clone()),
             (CHEMISTRY_USER, not_restricted.clone()),
             (BIOLOGY_MANAGER, all.clone()),
-            (BIOLOGY_USER, all.clone()),
-            (NEW_USER, not_restricted.clone()),
-            (ALL_READER, not_restricted),
-            (PRODUCT_EDITOR, all),
+            (BIOLOGY_USER, all),
+            (NEW_USER, vec![]),
+            (ALL_READER, not_restricted.clone()),
+            (PRODUCT_EDITOR, not_restricted),
         ] {
             assert_eq!(
                 product_ids(&db, RequestFilter::default(), person_id),
@@ -88,11 +89,14 @@ mod tests {
             );
         }
 
-        // Without a products permission, no product.
-        db.execute("DELETE FROM permission WHERE person = ?1", [NEW_USER])
-            .unwrap();
+        // Without an entity any more, no product.
+        db.execute(
+            "DELETE FROM personentities WHERE personentities_person_id = ?1",
+            [PRODUCT_EDITOR],
+        )
+        .unwrap();
         assert_eq!(
-            product_ids(&db, RequestFilter::default(), NEW_USER),
+            product_ids(&db, RequestFilter::default(), PRODUCT_EDITOR),
             [0u64; 0]
         );
     }
@@ -110,7 +114,6 @@ mod tests {
             (CHEMISTRY_USER, 1, 1),
             (BIOLOGY_MANAGER, 1, 0),
             (BIOLOGY_USER, 1, 0),
-            (NEW_USER, 0, 0),
             (ALL_READER, 2, 1),
             (PRODUCT_EDITOR, 0, 0),
         ] {
@@ -136,7 +139,7 @@ mod tests {
             (CHEMISTRY_USER, vec!["CA2"]),
             (BIOLOGY_USER, vec!["CB2"]),
             (ALL_READER, vec!["CA2", "CB2"]),
-            (NEW_USER, vec![]),
+            (PRODUCT_EDITOR, vec![]),
         ] {
             let filter = RequestFilter {
                 id: Some(ETHANOL),
@@ -165,7 +168,6 @@ mod tests {
             (CHEMISTRY_USER, vec!["Biology", "Chemistry"]),
             (BIOLOGY_USER, vec!["Biology", "Chemistry"]),
             (ALL_READER, vec!["Biology", "Chemistry"]),
-            (NEW_USER, vec![]),
             (PRODUCT_EDITOR, vec![]),
         ] {
             let filter = RequestFilter {
@@ -226,7 +228,12 @@ mod tests {
         let db = crate::test_utils::init_test_with_fixture();
 
         // A header, and a row per product the person reads.
-        for (person_id, rows) in [(ADMIN, 6), (CHEMISTRY_USER, 5), (PRODUCT_EDITOR, 6)] {
+        for (person_id, rows) in [
+            (ADMIN, 6),
+            (CHEMISTRY_USER, 5),
+            (PRODUCT_EDITOR, 5),
+            (NEW_USER, 0),
+        ] {
             let csv = export_products(&db, RequestFilter::default(), person_id).unwrap();
             assert_eq!(csv.lines().count(), rows + 1, "{person_id}");
         }
@@ -766,6 +773,16 @@ mod tests {
         assert!(product_has_storages(&db, 4).unwrap());
         assert!(!product_has_storages(&db, 3).unwrap());
         assert!(!product_has_storages(&db, 6).unwrap());
+    }
+
+    #[test]
+    fn test_product_is_restricted() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // Acetone (4) is restricted.
+        assert!(product_is_restricted(&db, 4).unwrap());
+        assert!(!product_is_restricted(&db, ETHANOL).unwrap());
+        assert!(!product_is_restricted(&db, 999).unwrap());
     }
 
     #[test]

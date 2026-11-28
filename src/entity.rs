@@ -17,7 +17,6 @@ use serde::Serialize;
 
 use crate::{
     entitypeople::Entitypeople,
-    permission::Permission,
     person::{Person, set_person_manager},
     personentities::Personentities,
     reference::Reference,
@@ -205,35 +204,6 @@ pub fn get_entities(
         SortOrder::Desc => Order::Desc,
     };
 
-    // Subquery for permissions to reduce rows early.
-    let permission_subquery = Query::select()
-        .expr(Expr::col((Entity::Table, Entity::EntityId)))
-        .from(Entity::Table)
-        .join_as(
-            JoinType::InnerJoin,
-            Permission::Table,
-            Alias::new("perm"),
-            Expr::col((Alias::new("perm"), Alias::new("person")))
-                .eq(person_id)
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_item")))
-                        .is_in(["all", "entities"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_name")))
-                        .is_in(["r", "w", "all"]),
-                )
-                .and(
-                    Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                        .equals((Entity::Table, Entity::EntityId))
-                        .or(
-                            Expr::col((Alias::new("perm"), Alias::new("permission_entity")))
-                                .is_null(),
-                        ),
-                ),
-        )
-        .to_owned();
-
     // Create common query statement.
     let mut binding = Query::select();
     let mut expression = binding
@@ -255,8 +225,11 @@ pub fn get_entities(
             ))
             .equals((Entity::Table, Entity::EntityId)),
         )
-        // Apply permission subquery as a filter.
-        .and_where(Expr::col((Entity::Table, Entity::EntityId)).in_subquery(permission_subquery));
+        // The entities the person belongs to.
+        .and_where(
+            Expr::col((Entity::Table, Entity::EntityId))
+                .in_subquery(crate::permission::person_entity_ids(person_id)),
+        );
 
     // Apply filters.
     if let Some(ref search) = filter.search {
@@ -354,11 +327,9 @@ pub fn get_entities(
 /// matches the provided entity's manager list exactly. It performs the following operations:
 ///
 /// 1. Validates that the entity has an `entity_id` (returns `EntityError::MissingEntityId` if missing)
-/// 2. Deletes all existing entity manager permissions for the entity (where `permission_item` = \"all\",
-///    `permission_name` = \"all\", and `permission_entity` = `entity_id`)
-/// 3. Deletes all existing entity-people associations for the entity
-/// 4. If the entity has managers in the `EntityStruct`, creates new entity-people associations
-///    and sets manager permissions for each manager using `set_person_manager()`
+/// 2. Deletes all existing entity-people associations for the entity
+/// 3. If the entity has managers in the `EntityStruct`, sets each one with `set_person_manager()`,
+///    which also deletes their permissions: a manager's rights come from their role
 ///
 /// The function uses a database transaction to ensure all delete and insert operations
 /// succeed or fail together, maintaining data consistency.
@@ -388,19 +359,6 @@ fn create_update_entity_managers(
     let Some(entity_id) = entity.entity_id else {
         return Err(Box::new(EntityError::MissingEntityId));
     };
-
-    // Lazily remove all entity managers permissions.
-    let (delete_sql, delete_values) = Query::delete()
-        .from_table(Permission::Table)
-        .and_where(Expr::col(Permission::PermissionItem).eq("all"))
-        .and_where(Expr::col(Permission::PermissionName).eq("all"))
-        .and_where(Expr::col(Permission::PermissionEntity).eq(entity_id))
-        .build_rusqlite(SqliteQueryBuilder);
-
-    debug!("delete_sql: {}", delete_sql.as_str());
-    debug!("delete_values: {delete_values:?}");
-
-    _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
     // Lazily remove all entity managers.
     let (delete_sql, delete_values) = Query::delete()

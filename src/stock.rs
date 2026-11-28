@@ -10,10 +10,7 @@ use sea_query::{
 use sea_query_rusqlite::RusqliteBinder;
 use serde::Serialize;
 
-use crate::{
-    entity::Entity, permission::Permission, storage::Storage, storelocation::StoreLocation,
-    unit::Unit,
-};
+use crate::{entity::Entity, storage::Storage, storelocation::StoreLocation, unit::Unit};
 
 /// A stock line read from the database.
 #[derive(Debug, Serialize)]
@@ -61,7 +58,7 @@ impl From<&Row<'_>> for StockWrapper {
 /// LEFT JOIN unit self_unit ON storage.unit_quantity = self_unit.unit_id
 /// LEFT JOIN unit parent_unit
 ///   ON parent_unit.unit_id = COALESCE(self_unit.unit, self_unit.unit_id)
-/// WHERE storage.product = 6144 AND EXISTS (SELECT ... FROM permission ...)
+/// WHERE storage.product = 6144 AND entity IN (the entities whose storages the person can read)
 /// GROUP BY store_location_id, parent_unit.unit_id
 /// ```
 pub fn compute_stock(
@@ -143,29 +140,11 @@ pub fn compute_stock(
             Expr::col((StoreLocation::Table, StoreLocation::Entity))
                 .equals((Entity::Table, Entity::EntityId)),
         )
-        // A permission to read the storages of the entity. `EXISTS`, not a
-        // join: a person with several matching permissions would count each
-        // storage several times.
-        .and_where(Expr::exists(
-            Query::select()
-                .expr(Expr::val(1))
-                .from(Permission::Table)
-                .and_where(Expr::col((Permission::Table, Permission::Person)).eq(person_id))
-                .and_where(
-                    Expr::col((Permission::Table, Permission::PermissionItem))
-                        .is_in(["all", "storages"]),
-                )
-                .and_where(
-                    Expr::col((Permission::Table, Permission::PermissionName))
-                        .is_in(["r", "w", "all"]),
-                )
-                .and_where(
-                    Expr::col((Permission::Table, Permission::PermissionEntity))
-                        .equals((Entity::Table, Entity::EntityId))
-                        .or(Expr::col((Permission::Table, Permission::PermissionEntity)).is_null()),
-                )
-                .take(),
-        ))
+        // The entities whose storages the person can read.
+        .and_where(
+            Expr::col((Entity::Table, Entity::EntityId))
+                .in_subquery(crate::permission::storage_entity_ids(person_id, false)),
+        )
         .and_where(Expr::col((Storage::Table, Storage::Product)).eq(product_id))
         .and_where(Expr::col((Storage::Table, Storage::StorageArchive)).eq(false))
         // Not the history rows: earlier versions of the storages.

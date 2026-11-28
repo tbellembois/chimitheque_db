@@ -2,19 +2,24 @@
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use crate::permission::{person_can_read_restricted_products, person_can_write_in_entity};
+    use crate::permission::{
+        person_belongs_to_entity, person_can_access_storages, person_can_read_products,
+        person_can_read_restricted_products, person_can_write_products, person_manages_entity,
+    };
     use crate::test_utils::profiles::*;
-    use chimitheque_types::permission::PermissionItem;
     use rusqlite::Connection;
 
-    // The fixture, where new.user (person 6) has only the given permissions,
-    // as (name, item, entity) tuples.
+    // The fixture, where new.user (person 6) is a member of Chemistry (1) with
+    // only the given permissions, as (name, item, entity) tuples.
     const PERSON_ID: u64 = 6;
 
     fn init_test_permissions(permissions: &[(&str, &str, Option<u64>)]) -> Connection {
         let db = crate::test_utils::init_test_with_fixture();
-        db.execute("DELETE FROM permission WHERE person = ?1", [PERSON_ID])
-            .unwrap();
+        db.execute(
+            "INSERT INTO personentities (personentities_person_id, personentities_entity_id) VALUES (?1, 1)",
+            [PERSON_ID],
+        )
+        .unwrap();
         for (name, item, entity) in permissions {
             db.execute(
                 "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (?1, ?2, ?3, ?4)",
@@ -25,116 +30,165 @@ mod tests {
         db
     }
 
-    fn can_write_storages(db: &Connection, entity_id: u64) -> bool {
-        person_can_write_in_entity(db, PERSON_ID, &PermissionItem::Storages, entity_id).unwrap()
-    }
-
     #[test]
-    fn test_person_can_write_in_entity() {
-        // On the entity only.
-        let db = init_test_permissions(&[("w", "storages", Some(1))]);
-        assert!(can_write_storages(&db, 1));
-        assert!(!can_write_storages(&db, 2));
-
-        // On all items of the entity, e.g. a manager.
-        let db = init_test_permissions(&[("all", "all", Some(1))]);
-        assert!(can_write_storages(&db, 1));
-        assert!(!can_write_storages(&db, 2));
-
-        // On all entities, e.g. an admin.
-        let db = init_test_permissions(&[("all", "all", None)]);
-        assert!(can_write_storages(&db, 1));
-        assert!(can_write_storages(&db, 2));
-
-        // Read only, or another item.
-        let db = init_test_permissions(&[
-            ("r", "storages", None),
-            ("w", "products", None),
-            ("w", "entities", Some(1)),
-        ]);
-        assert!(!can_write_storages(&db, 1));
-        assert!(person_can_write_in_entity(&db, PERSON_ID, &PermissionItem::Entities, 1).unwrap());
-    }
-
-    #[test]
-    fn test_person_can_read_restricted_products() {
-        let can_read = |permissions: &[(&str, &str, Option<u64>)]| {
+    fn test_person_can_access_storages() {
+        let access = |permissions: &[(&str, &str, Option<u64>)], write, entity_id| {
             let db = init_test_permissions(permissions);
-            person_can_read_restricted_products(&db, PERSON_ID).unwrap()
+            person_can_access_storages(&db, PERSON_ID, write, entity_id).unwrap()
         };
 
-        // The minimal permission, writing the (restricted) products, managers
-        // and admins.
-        assert!(can_read(&[("r", "rproducts", None)]));
-        assert!(can_read(&[("w", "products", None)]));
-        assert!(can_read(&[("w", "rproducts", None)]));
-        assert!(can_read(&[("all", "all", Some(2))]));
-        assert!(can_read(&[("all", "all", None)]));
-        assert!(can_read(&[("r", "all", None)]));
+        // r reads, w reads and writes, on the entity only.
+        assert!(access(&[("r", "storages", Some(1))], false, Some(1)));
+        assert!(!access(&[("r", "storages", Some(1))], true, Some(1)));
+        assert!(access(&[("w", "storages", Some(1))], false, Some(1)));
+        assert!(access(&[("w", "storages", Some(1))], true, Some(1)));
+        assert!(!access(&[("w", "storages", Some(1))], false, Some(2)));
 
-        // Reading the products, other items, no or unused permission names.
-        assert!(!can_read(&[]));
-        assert!(!can_read(&[("r", "products", None)]));
-        assert!(!can_read(&[("w", "storages", Some(1))]));
-        assert!(!can_read(&[("n", "rproducts", None)]));
-        assert!(!can_read(&[("b", "rproducts", None)]));
+        // Any entity.
+        assert!(access(&[("r", "storages", Some(1))], false, None));
+        assert!(!access(&[("r", "storages", Some(1))], true, None));
+
+        // Other items, or no permission: being a member is not enough.
+        assert!(!access(&[("w", "products", None)], false, None));
+        assert!(!access(&[], false, None));
     }
 
     #[test]
-    fn test_profiles_can_write_in_entity() {
+    fn test_person_can_write_and_read_restricted_products() {
+        let db = init_test_permissions(&[("w", "products", None)]);
+        assert!(person_can_write_products(&db, PERSON_ID).unwrap());
+        assert!(!person_can_read_restricted_products(&db, PERSON_ID).unwrap());
+
+        let db = init_test_permissions(&[("r", "rproducts", None)]);
+        assert!(!person_can_write_products(&db, PERSON_ID).unwrap());
+        assert!(person_can_read_restricted_products(&db, PERSON_ID).unwrap());
+
+        let db = init_test_permissions(&[("w", "storages", Some(1))]);
+        assert!(!person_can_write_products(&db, PERSON_ID).unwrap());
+        assert!(!person_can_read_restricted_products(&db, PERSON_ID).unwrap());
+    }
+
+    // The roles and permissions of the fixture profiles.
+
+    #[test]
+    fn test_profiles_can_access_storages() {
         let db = crate::test_utils::init_test_with_fixture();
-        let can_write = |person_id, item: &PermissionItem, entity_id| {
-            person_can_write_in_entity(&db, person_id, item, entity_id).unwrap()
+        let access = |person_id, write, entity_id| {
+            person_can_access_storages(&db, person_id, write, entity_id).unwrap()
         };
 
-        for (person_id, chemistry_storages, biology_storages, chemistry_entity) in [
-            (ADMIN, true, true, true),
-            (CHEMISTRY_MANAGER, true, false, true),
-            (CHEMISTRY_USER, true, false, false),
-            (BIOLOGY_MANAGER, false, true, false),
-            // Reads only.
-            (BIOLOGY_USER, false, false, false),
-            (NEW_USER, false, false, false),
-            (ALL_READER, false, false, false),
-            (PRODUCT_EDITOR, false, false, false),
+        // (person, read Chemistry, write Chemistry, read Biology, write Biology)
+        for (person_id, chemistry_r, chemistry_w, biology_r, biology_w) in [
+            (ADMIN, true, true, true, true),
+            (CHEMISTRY_MANAGER, true, true, false, false),
+            (CHEMISTRY_USER, true, true, false, false),
+            (BIOLOGY_MANAGER, false, false, true, true),
+            (BIOLOGY_USER, false, false, true, false),
+            (NEW_USER, false, false, false, false),
+            (ALL_READER, true, false, true, false),
+            (PRODUCT_EDITOR, false, false, false, false),
         ] {
             assert_eq!(
-                can_write(person_id, &PermissionItem::Storages, 1),
-                chemistry_storages,
+                access(person_id, false, Some(1)),
+                chemistry_r,
                 "{person_id}"
             );
+            assert_eq!(access(person_id, true, Some(1)), chemistry_w, "{person_id}");
+            assert_eq!(access(person_id, false, Some(2)), biology_r, "{person_id}");
+            assert_eq!(access(person_id, true, Some(2)), biology_w, "{person_id}");
             assert_eq!(
-                can_write(person_id, &PermissionItem::Storages, 2),
-                biology_storages,
+                access(person_id, false, None),
+                chemistry_r || biology_r,
                 "{person_id}"
             );
+            // Physics (3), with no member: the admin only.
             assert_eq!(
-                can_write(person_id, &PermissionItem::Entities, 1),
-                chemistry_entity,
+                access(person_id, false, Some(3)),
+                person_id == ADMIN,
                 "{person_id}"
             );
         }
     }
 
     #[test]
-    fn test_profiles_can_read_restricted_products() {
+    fn test_profiles_roles() {
         let db = crate::test_utils::init_test_with_fixture();
 
-        for (person_id, expected) in [
-            (ADMIN, true),
-            (CHEMISTRY_MANAGER, true),
-            (CHEMISTRY_USER, false),
-            (BIOLOGY_MANAGER, true),
-            (BIOLOGY_USER, true),
-            (NEW_USER, false),
-            (ALL_READER, false),
-            (PRODUCT_EDITOR, true),
+        // (person, reads the products, writes the products, reads the restricted
+        // products, manages Chemistry, manages any entity)
+        for (person_id, read, write, restricted, manages_chemistry, manages) in [
+            (ADMIN, true, true, true, true, true),
+            (CHEMISTRY_MANAGER, true, true, true, true, true),
+            (CHEMISTRY_USER, true, false, false, false, false),
+            (BIOLOGY_MANAGER, true, true, true, false, true),
+            (BIOLOGY_USER, true, false, true, false, false),
+            (NEW_USER, false, false, false, false, false),
+            (ALL_READER, true, false, false, false, false),
+            (PRODUCT_EDITOR, true, true, false, false, false),
         ] {
+            assert_eq!(
+                person_can_read_products(&db, person_id).unwrap(),
+                read,
+                "{person_id}"
+            );
+            assert_eq!(
+                person_can_write_products(&db, person_id).unwrap(),
+                write,
+                "{person_id}"
+            );
             assert_eq!(
                 person_can_read_restricted_products(&db, person_id).unwrap(),
-                expected,
+                restricted,
+                "{person_id}"
+            );
+            assert_eq!(
+                person_manages_entity(&db, person_id, Some(1)).unwrap(),
+                manages_chemistry,
+                "{person_id}"
+            );
+            assert_eq!(
+                person_manages_entity(&db, person_id, None).unwrap(),
+                manages,
                 "{person_id}"
             );
         }
+    }
+
+    #[test]
+    fn test_profiles_belong_to_entity() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // (person, Chemistry, Biology, Physics)
+        for (person_id, chemistry, biology, physics) in [
+            (ADMIN, true, true, true),
+            (CHEMISTRY_MANAGER, true, false, false),
+            (CHEMISTRY_USER, true, false, false),
+            (BIOLOGY_MANAGER, false, true, false),
+            (BIOLOGY_USER, false, true, false),
+            (NEW_USER, false, false, false),
+            (ALL_READER, true, true, false),
+            (PRODUCT_EDITOR, true, false, false),
+        ] {
+            for (entity_id, expected) in [(1, chemistry), (2, biology), (3, physics)] {
+                assert_eq!(
+                    person_belongs_to_entity(&db, person_id, Some(entity_id)).unwrap(),
+                    expected,
+                    "{person_id} {entity_id}"
+                );
+            }
+            assert_eq!(
+                person_belongs_to_entity(&db, person_id, None).unwrap(),
+                person_id != NEW_USER,
+                "{person_id}"
+            );
+        }
+
+        // A manager who is not a member any more still belongs to the entity.
+        db.execute(
+            "DELETE FROM personentities WHERE personentities_person_id = ?1",
+            [CHEMISTRY_MANAGER],
+        )
+        .unwrap();
+        assert!(person_belongs_to_entity(&db, CHEMISTRY_MANAGER, Some(1)).unwrap());
     }
 }
