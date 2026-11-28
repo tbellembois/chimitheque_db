@@ -460,4 +460,19 @@ mod tests {
         assert_eq!(storage_entity_id(&db, 6).unwrap(), Some(2));
         assert_eq!(storage_entity_id(&db, 999).unwrap(), None);
     }
+
+    #[test]
+    fn test_storage_store_location_id_and_restricted_product() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // Storage 1 is on the Shelf (3), storage 6 in Cabinet [CB] (6).
+        assert_eq!(storage_store_location_id(&db, 1).unwrap(), Some(3));
+        assert_eq!(storage_store_location_id(&db, 6).unwrap(), Some(6));
+        assert_eq!(storage_store_location_id(&db, 999).unwrap(), None);
+
+        // Storage 5 holds the restricted Acetone.
+        assert!(storage_product_is_restricted(&db, 5).unwrap());
+        assert!(!storage_product_is_restricted(&db, 1).unwrap());
+        assert!(!storage_product_is_restricted(&db, 999).unwrap());
+    }
 }

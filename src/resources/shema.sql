@@ -432,4 +432,23 @@ CREATE INDEX IF NOT EXISTS idx_storage_person ON storage (person);
 CREATE INDEX IF NOT EXISTS idx_storage_supplier ON storage (supplier);
 CREATE INDEX IF NOT EXISTS idx_storage_storage ON storage (storage);
 
+-- A new storage, or a storage moved, must be in a store location that can
+-- store: a store location that can not store any more keeps its storages. The
+-- history rows (earlier versions, with a storage) are not checked.
+CREATE TRIGGER IF NOT EXISTS storage_store_location_can_store_insert
+BEFORE INSERT ON storage
+WHEN NEW.storage IS NULL
+	AND (SELECT store_location_can_store FROM store_location WHERE store_location_id = NEW.store_location) = 0
+BEGIN
+	SELECT RAISE(ABORT, 'the store location can not store');
+END;
+
+CREATE TRIGGER IF NOT EXISTS storage_store_location_can_store_update
+BEFORE UPDATE OF store_location ON storage
+WHEN NEW.store_location IS NOT OLD.store_location
+	AND (SELECT store_location_can_store FROM store_location WHERE store_location_id = NEW.store_location) = 0
+BEGIN
+	SELECT RAISE(ABORT, 'the store location can not store');
+END;
+
 COMMIT;

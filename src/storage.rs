@@ -1890,6 +1890,45 @@ pub fn storage_entity_id(
     }
 }
 
+/// Returns the store location id of the storage, or `None` for an unknown
+/// storage.
+///
+/// # Errors
+///
+/// Returns an error if the query fails.
+pub fn storage_store_location_id(
+    db_connection: &Connection,
+    storage_id: u64,
+) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+    match db_connection.query_row(
+        "SELECT store_location FROM storage WHERE storage_id = ?1",
+        [storage_id],
+        |row| row.get(0),
+    ) {
+        Ok(store_location_id) => Ok(Some(store_location_id)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(err) => Err(Box::new(err)),
+    }
+}
+
+/// Returns whether the product of the storage is restricted; false for an
+/// unknown storage.
+///
+/// # Errors
+///
+/// Returns an error if the query fails.
+pub fn storage_product_is_restricted(
+    db_connection: &Connection,
+    storage_id: u64,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(db_connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM storage JOIN product ON product.product_id = storage.product
+                        WHERE storage.storage_id = ?1 AND product.product_restricted = 1)",
+        [storage_id],
+        |row| row.get(0),
+    )?)
+}
+
 /// Lists the ids a storage save writes, for
 /// [`find_missing_reference`](crate::reference::find_missing_reference).
 ///

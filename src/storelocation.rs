@@ -584,6 +584,24 @@ pub fn store_location_has_storages(
     )?)
 }
 
+/// Returns whether the store location can store storages; false for an
+/// unknown store location.
+///
+/// # Errors
+///
+/// Returns an error if the query fails.
+pub fn store_location_can_store(
+    db_connection: &Connection,
+    store_location_id: u64,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(db_connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM store_location
+                        WHERE store_location_id = ?1 AND store_location_can_store = 1)",
+        [store_location_id],
+        |row| row.get(0),
+    )?)
+}
+
 /// Returns the entity id of the store location, or `None` for an unknown store
 /// location.
 ///

@@ -482,6 +482,16 @@ mod tests {
     }
 
     #[test]
+    fn test_store_location_can_store() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // Shelf (3) can store, Room 101 (1) can not.
+        assert!(store_location_can_store(&db, 3).unwrap());
+        assert!(!store_location_can_store(&db, 1).unwrap());
+        assert!(!store_location_can_store(&db, 999).unwrap());
+    }
+
+    #[test]
     fn test_update_store_location_clears_the_color() {
         let mut db = crate::test_utils::init_test_with_fixture();
         assert_eq!(saved(&db, 4).0.as_deref(), Some("#0000ff"));

@@ -803,11 +803,51 @@ mod tests {
     }
 
     #[test]
+    fn storage_is_in_a_store_location_that_can_store() {
+        let db_connection = constraints_db();
+        let rejected = "the store location can not store";
+        db_connection
+            .execute_batch(
+                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store)
+                    VALUES (1, 'shelf', 1, 1), (2, 'room', 1, 0);
+                 INSERT INTO storage (storage_id, product, store_location) VALUES (1, 1, 1);",
+            )
+            .unwrap();
+
+        // A new storage, or a storage moved, in the room.
+        assert_rejected(
+            &db_connection,
+            "INSERT INTO storage (product, store_location) VALUES (1, 2)",
+            rejected,
+        );
+        assert_rejected(
+            &db_connection,
+            "UPDATE storage SET store_location = 2 WHERE storage_id = 1",
+            rejected,
+        );
+
+        // The shelf can not store any more: its storage stays, is updated, and
+        // gets history rows; new storages are refused.
+        db_connection
+            .execute_batch(
+                "UPDATE store_location SET store_location_can_store = 0 WHERE store_location_id = 1;
+                 UPDATE storage SET store_location = 1, storage_comment = 'kept' WHERE storage_id = 1;
+                 INSERT INTO storage (product, store_location, storage) VALUES (1, 1, 1);",
+            )
+            .unwrap();
+        assert_rejected(
+            &db_connection,
+            "INSERT INTO storage (product, store_location) VALUES (1, 1)",
+            rejected,
+        );
+    }
+
+    #[test]
     fn storage_exit_date_is_not_before_entry_date() {
         let db_connection = constraints_db();
         db_connection
             .execute(
-                "INSERT INTO store_location (store_location_id, store_location_name, entity) VALUES (1, 'shelf', 1)",
+                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store) VALUES (1, 'shelf', 1, 1)",
                 [],
             )
             .unwrap();
@@ -833,7 +873,7 @@ mod tests {
         let db_connection = constraints_db();
         db_connection
             .execute(
-                "INSERT INTO store_location (store_location_id, store_location_name, entity) VALUES (1, 'shelf', 1)",
+                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store) VALUES (1, 'shelf', 1, 1)",
                 [],
             )
             .unwrap();
@@ -859,7 +899,7 @@ mod tests {
         let db_connection = constraints_db();
         db_connection
             .execute(
-                "INSERT INTO store_location (store_location_id, store_location_name, entity) VALUES (1, 'shelf', 1)",
+                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store) VALUES (1, 'shelf', 1, 1)",
                 [],
             )
             .unwrap();
@@ -915,7 +955,7 @@ mod tests {
         INSERT INTO product (product_id, person, name, producerref) VALUES (4, 1, 1, 1);
         INSERT INTO product (product_id, person, name, product_number_per_carton) VALUES (5, 1, 2, 10);
         INSERT INTO storelocation (storelocation_id, storelocation_name, entity, storelocation_canstore, storelocation_fullpath)
-            VALUES (1, 'Shelf', 2, 1, 'Shelf');
+            VALUES (1, 'Shelf', 2, 1, 'Shelf'), (2, 'Room', 2, 0, 'Room');
         INSERT INTO storage (storage_id, storage_creationdate, storage_modificationdate, storage_entrydate,
                              person, product, storelocation, storage_quantity, unit_quantity,
                              storage_concentration, unit_concentration, storage_archive, storage_todestroy, storage_barecode) VALUES
@@ -924,7 +964,8 @@ mod tests {
             (3, '2024-01-01', '2024-01-01', '2024-01-01', 2, 2, 1, 2, 4, 10, 19, 0, 0, 'A2.2'),
             (4, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 5, 9, 2, 15, 0, 0, 'A3.1'),
             (5, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 3, 23, NULL, NULL, 0, 0, 'A3.2'),
-            (6, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 3, 24, NULL, NULL, 0, 0, 'A3.3');
+            (6, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 3, 24, NULL, NULL, 0, 0, 'A3.3'),
+            (7, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 2, 1, 1, NULL, NULL, 0, 0, 'R3.1');
     ";
 
     #[test]
@@ -1020,7 +1061,9 @@ mod tests {
                 "3 kg mg/L",
                 "4 dm µM",
                 "5 mmol -",
-                "6 - -"
+                "6 - -",
+                // In a store location that can not store: kept.
+                "7 L -"
             ]
         );
 

@@ -326,6 +326,9 @@ SELECT signalword_id,
 	signalword_label
 FROM Y.signalword;
 
+-- The storages are copied before the store locations: the trigger refusing a
+-- storage in a store location that can not store finds no store location, and
+-- the storages of the previous version are kept wherever they are.
 INSERT INTO storage (
 	storage_id,
 	storage_creation_date,
