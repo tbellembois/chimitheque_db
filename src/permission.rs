@@ -194,7 +194,8 @@ fn query_bool(
 }
 
 /// Returns whether the person can read, or write when `write` is set, the
-/// storages of the entity, or of any entity when `entity_id` is `None`. See
+/// storages of the entity, or of any entity when `entity_id` is `None`: an
+/// admin always can, even before the first entity is created. See
 /// [`storage_entity_ids`].
 ///
 /// # Errors
@@ -211,13 +212,15 @@ pub fn person_can_access_storages(
         db_connection,
         match entity_id {
             Some(entity_id) => Expr::val(entity_id).in_subquery(storage_entity_ids),
-            None => Expr::exists(storage_entity_ids),
+            // An admin, even when no entity exists yet.
+            None => Expr::exists(admin_select(person_id)).or(Expr::exists(storage_entity_ids)),
         },
     )
 }
 
 /// Returns whether the person belongs to the entity, or to any entity when
-/// `entity_id` is `None`. See [`person_entity_ids`].
+/// `entity_id` is `None`: an admin always does, even before the first entity
+/// is created. See [`person_entity_ids`].
 ///
 /// # Errors
 ///
@@ -232,7 +235,8 @@ pub fn person_belongs_to_entity(
         db_connection,
         match entity_id {
             Some(entity_id) => Expr::val(entity_id).in_subquery(person_entity_ids),
-            None => Expr::exists(person_entity_ids),
+            // An admin, even when no entity exists yet.
+            None => Expr::exists(admin_select(person_id)).or(Expr::exists(person_entity_ids)),
         },
     )
 }

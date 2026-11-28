@@ -183,6 +183,23 @@ mod tests {
             );
         }
 
+        // The admin, before the first entity is created.
+        db.execute_batch(
+            "DELETE FROM personentities; DELETE FROM entitypeople; DELETE FROM permission;
+             DELETE FROM storage; DELETE FROM store_location; DELETE FROM entity;",
+        )
+        .unwrap();
+        assert!(person_belongs_to_entity(&db, ADMIN, None).unwrap());
+        assert!(person_can_access_storages(&db, ADMIN, true, None).unwrap());
+        assert!(person_can_read_products(&db, ADMIN).unwrap());
+        assert!(!person_belongs_to_entity(&db, CHEMISTRY_USER, None).unwrap());
+        assert!(!person_can_access_storages(&db, CHEMISTRY_USER, false, None).unwrap());
+    }
+
+    #[test]
+    fn test_manager_not_member_belongs_to_entity() {
+        let db = crate::test_utils::init_test_with_fixture();
+
         // A manager who is not a member any more still belongs to the entity.
         db.execute(
             "DELETE FROM personentities WHERE personentities_person_id = ?1",
