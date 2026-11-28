@@ -176,8 +176,10 @@ mod tests {
             (BIOLOGY_MANAGER, &biology[..]),
             (BIOLOGY_USER, &biology[..]),
             (NEW_USER, &[][..]),
-            (ALL_READER, &all[..]),
+            (CHEMISTRY_BIOLOGY_READER, &all[..]),
             (PRODUCT_EDITOR, &[][..]),
+            // A member of Biology, managing Physics: not the Biology stock.
+            (PHYSICS_MANAGER, &[][..]),
         ] {
             assert_stock(&stock_lines(&db, ETHANOL, person_id), expected);
         }
@@ -216,7 +218,7 @@ mod tests {
             (ADMIN, &cabinet[..]),
             (CHEMISTRY_MANAGER, &cabinet[..]),
             (CHEMISTRY_USER, &[][..]),
-            (ALL_READER, &[][..]),
+            (CHEMISTRY_BIOLOGY_READER, &[][..]),
             // Reads the restricted products, but not the Chemistry storages.
             (BIOLOGY_USER, &[][..]),
         ] {

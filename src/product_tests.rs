@@ -77,10 +77,11 @@ mod tests {
             (CHEMISTRY_MANAGER, all.clone()),
             (CHEMISTRY_USER, not_restricted.clone()),
             (BIOLOGY_MANAGER, all.clone()),
-            (BIOLOGY_USER, all),
+            (BIOLOGY_USER, all.clone()),
             (NEW_USER, vec![]),
-            (ALL_READER, not_restricted.clone()),
+            (CHEMISTRY_BIOLOGY_READER, not_restricted.clone()),
             (PRODUCT_EDITOR, not_restricted),
+            (PHYSICS_MANAGER, all),
         ] {
             assert_eq!(
                 product_ids(&db, RequestFilter::default(), person_id),
@@ -114,8 +115,10 @@ mod tests {
             (CHEMISTRY_USER, 1, 1),
             (BIOLOGY_MANAGER, 1, 0),
             (BIOLOGY_USER, 1, 0),
-            (ALL_READER, 2, 1),
+            (CHEMISTRY_BIOLOGY_READER, 2, 1),
             (PRODUCT_EDITOR, 0, 0),
+            // A member of Biology, managing Physics: not the Biology storages.
+            (PHYSICS_MANAGER, 0, 0),
         ] {
             let filter = RequestFilter {
                 id: Some(ETHANOL),
@@ -138,8 +141,9 @@ mod tests {
             (ADMIN, vec!["CA2", "CB2"]),
             (CHEMISTRY_USER, vec!["CA2"]),
             (BIOLOGY_USER, vec!["CB2"]),
-            (ALL_READER, vec!["CA2", "CB2"]),
+            (CHEMISTRY_BIOLOGY_READER, vec!["CA2", "CB2"]),
             (PRODUCT_EDITOR, vec![]),
+            (PHYSICS_MANAGER, vec![]),
         ] {
             let filter = RequestFilter {
                 id: Some(ETHANOL),
@@ -167,8 +171,10 @@ mod tests {
             (ADMIN, vec!["Biology", "Chemistry"]),
             (CHEMISTRY_USER, vec!["Biology", "Chemistry"]),
             (BIOLOGY_USER, vec!["Biology", "Chemistry"]),
-            (ALL_READER, vec!["Biology", "Chemistry"]),
+            (CHEMISTRY_BIOLOGY_READER, vec!["Biology", "Chemistry"]),
             (PRODUCT_EDITOR, vec![]),
+            // Reads the storages of Physics.
+            (PHYSICS_MANAGER, vec!["Biology", "Chemistry"]),
         ] {
             let filter = RequestFilter {
                 id: Some(ETHANOL),

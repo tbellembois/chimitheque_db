@@ -39,9 +39,11 @@ mod tests {
             (BIOLOGY_USER, vec![6, 7]),
             (NEW_USER, vec![]),
             // Chemistry and Biology, but not the restricted product.
-            (ALL_READER, vec![1, 2, 3, 6, 7]),
+            (CHEMISTRY_BIOLOGY_READER, vec![1, 2, 3, 6, 7]),
             // A member writing the products, with no storages permission.
             (PRODUCT_EDITOR, vec![]),
+            // A member of Biology, managing Physics: not the Biology storages.
+            (PHYSICS_MANAGER, vec![]),
         ] {
             assert_eq!(
                 storage_ids(&db, RequestFilter::default(), person_id),

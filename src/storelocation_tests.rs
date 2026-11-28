@@ -106,8 +106,10 @@ mod tests {
             (BIOLOGY_MANAGER, biology.clone()),
             (BIOLOGY_USER, biology),
             (NEW_USER, vec![]),
-            (ALL_READER, all),
+            (CHEMISTRY_BIOLOGY_READER, all),
             (PRODUCT_EDITOR, vec![]),
+            // Physics has no store location; not the Biology ones.
+            (PHYSICS_MANAGER, vec![]),
         ] {
             let (store_locations, count) =
                 get_store_locations(&db, &RequestFilter::default(), person_id).unwrap();

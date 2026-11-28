@@ -45,20 +45,24 @@ pub mod profiles {
     /// No entity: no access, as a new user.
     pub const NEW_USER: u64 = 6;
     /// Member of Chemistry and Biology: reads their storages.
-    pub const ALL_READER: u64 = 7;
+    pub const CHEMISTRY_BIOLOGY_READER: u64 = 7;
     /// Member of Chemistry: writes the products.
     pub const PRODUCT_EDITOR: u64 = 8;
+    /// Manager of Physics (3), and member of Biology: reads its entity and
+    /// people, not its storages.
+    pub const PHYSICS_MANAGER: u64 = 9;
 
     /// All the profiles.
-    pub const ALL: [u64; 8] = [
+    pub const ALL: [u64; 9] = [
         ADMIN,
         CHEMISTRY_MANAGER,
         CHEMISTRY_USER,
         BIOLOGY_MANAGER,
         BIOLOGY_USER,
         NEW_USER,
-        ALL_READER,
+        CHEMISTRY_BIOLOGY_READER,
         PRODUCT_EDITOR,
+        PHYSICS_MANAGER,
     ];
 }
 

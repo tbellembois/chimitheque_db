@@ -77,16 +77,20 @@ mod tests {
             person_can_access_storages(&db, person_id, write, entity_id).unwrap()
         };
 
-        // (person, read Chemistry, write Chemistry, read Biology, write Biology)
-        for (person_id, chemistry_r, chemistry_w, biology_r, biology_w) in [
-            (ADMIN, true, true, true, true),
-            (CHEMISTRY_MANAGER, true, true, false, false),
-            (CHEMISTRY_USER, true, true, false, false),
-            (BIOLOGY_MANAGER, false, false, true, true),
-            (BIOLOGY_USER, false, false, true, false),
-            (NEW_USER, false, false, false, false),
-            (ALL_READER, true, false, true, false),
-            (PRODUCT_EDITOR, false, false, false, false),
+        // (person, read Chemistry, write Chemistry, read Biology, write Biology,
+        // read and write Physics)
+        for (person_id, chemistry_r, chemistry_w, biology_r, biology_w, physics) in [
+            (ADMIN, true, true, true, true, true),
+            (CHEMISTRY_MANAGER, true, true, false, false, false),
+            (CHEMISTRY_USER, true, true, false, false, false),
+            (BIOLOGY_MANAGER, false, false, true, true, false),
+            (BIOLOGY_USER, false, false, true, false, false),
+            (NEW_USER, false, false, false, false, false),
+            (CHEMISTRY_BIOLOGY_READER, true, false, true, false, false),
+            (PRODUCT_EDITOR, false, false, false, false, false),
+            // A manager has no access to the storages of the other entities,
+            // even of an entity they are a member of.
+            (PHYSICS_MANAGER, false, false, false, false, true),
         ] {
             assert_eq!(
                 access(person_id, false, Some(1)),
@@ -96,14 +100,16 @@ mod tests {
             assert_eq!(access(person_id, true, Some(1)), chemistry_w, "{person_id}");
             assert_eq!(access(person_id, false, Some(2)), biology_r, "{person_id}");
             assert_eq!(access(person_id, true, Some(2)), biology_w, "{person_id}");
+            assert_eq!(access(person_id, false, Some(3)), physics, "{person_id}");
+            assert_eq!(access(person_id, true, Some(3)), physics, "{person_id}");
             assert_eq!(
                 access(person_id, false, None),
-                chemistry_r || biology_r,
+                chemistry_r || biology_r || physics,
                 "{person_id}"
             );
-            // Physics (3), with no member: the admin only.
+            // Geology (4), with no member: the admin only.
             assert_eq!(
-                access(person_id, false, Some(3)),
+                access(person_id, false, Some(4)),
                 person_id == ADMIN,
                 "{person_id}"
             );
@@ -123,8 +129,9 @@ mod tests {
             (BIOLOGY_MANAGER, true, true, true, false, true),
             (BIOLOGY_USER, true, false, true, false, false),
             (NEW_USER, false, false, false, false, false),
-            (ALL_READER, true, false, false, false, false),
+            (CHEMISTRY_BIOLOGY_READER, true, false, false, false, false),
             (PRODUCT_EDITOR, true, true, false, false, false),
+            (PHYSICS_MANAGER, true, true, true, false, true),
         ] {
             assert_eq!(
                 person_can_read_products(&db, person_id).unwrap(),
@@ -158,7 +165,8 @@ mod tests {
     fn test_profiles_belong_to_entity() {
         let db = crate::test_utils::init_test_with_fixture();
 
-        // (person, Chemistry, Biology, Physics)
+        // (person, Chemistry, Biology, Physics); Geology (4), with no member:
+        // the admin only.
         for (person_id, chemistry, biology, physics) in [
             (ADMIN, true, true, true),
             (CHEMISTRY_MANAGER, true, false, false),
@@ -166,10 +174,16 @@ mod tests {
             (BIOLOGY_MANAGER, false, true, false),
             (BIOLOGY_USER, false, true, false),
             (NEW_USER, false, false, false),
-            (ALL_READER, true, true, false),
+            (CHEMISTRY_BIOLOGY_READER, true, true, false),
             (PRODUCT_EDITOR, true, false, false),
+            (PHYSICS_MANAGER, false, true, true),
         ] {
-            for (entity_id, expected) in [(1, chemistry), (2, biology), (3, physics)] {
+            for (entity_id, expected) in [
+                (1, chemistry),
+                (2, biology),
+                (3, physics),
+                (4, person_id == ADMIN),
+            ] {
                 assert_eq!(
                     person_belongs_to_entity(&db, person_id, Some(entity_id)).unwrap(),
                     expected,

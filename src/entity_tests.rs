@@ -8,7 +8,8 @@ mod tests {
     use rusqlite::Connection;
 
     // See the fixture description in resources/test_fixture.sql: Chemistry
-    // (1, managed by 2), Biology (2, managed by 4), Physics (3, empty).
+    // (1, managed by 2), Biology (2, managed by 4), Physics (3, managed by 9,
+    // no store location), Geology (4, empty).
 
     fn count(db: &Connection, sql: &str) -> i64 {
         db.query_row(sql, [], |row| row.get(0)).unwrap()
@@ -38,13 +39,6 @@ mod tests {
         }
     }
 
-    // new.user (6) becomes the manager, and so a member, of Physics (3).
-    fn manage_physics(db: &mut Connection) {
-        let tx = db.transaction().unwrap();
-        crate::person::set_person_manager(&tx, 6, 3).unwrap();
-        tx.commit().unwrap();
-    }
-
     #[test]
     fn test_get_entities_permissions() {
         let db = crate::test_utils::init_test_with_fixture();
@@ -52,14 +46,16 @@ mod tests {
         // The admin reads all the entities, the managers and members their
         // entities, the others none.
         for (person_id, expected) in [
-            (ADMIN, vec!["Biology", "Chemistry", "Physics"]),
+            (ADMIN, vec!["Biology", "Chemistry", "Geology", "Physics"]),
             (CHEMISTRY_MANAGER, vec!["Chemistry"]),
             (CHEMISTRY_USER, vec!["Chemistry"]),
             (BIOLOGY_MANAGER, vec!["Biology"]),
             (BIOLOGY_USER, vec!["Biology"]),
             (NEW_USER, vec![]),
-            (ALL_READER, vec!["Biology", "Chemistry"]),
+            (CHEMISTRY_BIOLOGY_READER, vec!["Biology", "Chemistry"]),
             (PRODUCT_EDITOR, vec!["Chemistry"]),
+            // A manager reads the entities they are a member of too.
+            (PHYSICS_MANAGER, vec!["Biology", "Physics"]),
         ] {
             let (entities, count) = get_entities(&db, RequestFilter::default(), person_id).unwrap();
             assert_eq!(count, expected.len(), "{person_id}");
@@ -84,14 +80,20 @@ mod tests {
             ..Default::default()
         };
         let (entities, _) = get_entities(&db, filter, 1).unwrap();
-        assert_eq!(names(&entities), ["Biology", "Chemistry", "Physics"]);
+        assert_eq!(
+            names(&entities),
+            ["Biology", "Chemistry", "Geology", "Physics"]
+        );
 
         let filter = RequestFilter {
             order: SortOrder::Desc,
             ..Default::default()
         };
         let (entities, _) = get_entities(&db, filter, 1).unwrap();
-        assert_eq!(names(&entities), ["Physics", "Chemistry", "Biology"]);
+        assert_eq!(
+            names(&entities),
+            ["Physics", "Geology", "Chemistry", "Biology"]
+        );
     }
 
     #[test]
@@ -145,12 +147,15 @@ mod tests {
         assert_eq!(managers[0].person_id, Some(2));
         assert_eq!(managers[0].person_email, "chemistry.manager@example.com");
         assert_eq!(entity(2).managers.as_ref().unwrap()[0].person_id, Some(4));
-        assert!(entity(3).managers.is_none());
+        assert_eq!(entity(3).managers.as_ref().unwrap()[0].person_id, Some(9));
+        assert!(entity(4).managers.is_none());
 
         // Chemistry: 4 members, 4 store locations.
         assert_eq!(entity(1).entity_nb_people, Some(4));
         assert_eq!(entity(1).entity_nb_store_locations, Some(4));
-        assert_eq!(entity(3).entity_nb_people, Some(0));
+        // Physics: its manager; Geology: nobody.
+        assert_eq!(entity(3).entity_nb_people, Some(1));
+        assert_eq!(entity(4).entity_nb_people, Some(0));
     }
 
     #[test]
@@ -165,17 +170,17 @@ mod tests {
         };
         let entity_id = create_update_entity(&mut db, new_entity).unwrap();
 
-        assert_eq!(entity_id, 4);
+        assert_eq!(entity_id, 5);
         assert_eq!(
             count(
                 &db,
-                "SELECT COUNT(*) FROM entity WHERE entity_id = 4 AND entity_name = 'Mathematics'"
+                "SELECT COUNT(*) FROM entity WHERE entity_id = 5 AND entity_name = 'Mathematics'"
             ),
             1
         );
         // chemistry.user manages it: a manager has no permission, their
         // former ones are deleted.
-        assert_eq!(manager_ids(&db, 4), [3]);
+        assert_eq!(manager_ids(&db, 5), [3]);
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM permission WHERE person = 3"),
             0
@@ -258,17 +263,18 @@ mod tests {
 
         assert!(create_update_entity(&mut db, entity).is_err());
         // Nothing is saved.
-        assert_eq!(count(&db, "SELECT COUNT(*) FROM entity"), 3);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM entity"), 4);
     }
 
     #[test]
     fn test_delete_entity() {
         let mut db = crate::test_utils::init_test_with_fixture();
 
-        delete_entity(&mut db, 3).unwrap();
+        // Geology, with no member and no store location.
+        delete_entity(&mut db, 4).unwrap();
 
         assert_eq!(
-            count(&db, "SELECT COUNT(*) FROM entity WHERE entity_id = 3"),
+            count(&db, "SELECT COUNT(*) FROM entity WHERE entity_id = 4"),
             0
         );
     }
@@ -287,10 +293,9 @@ mod tests {
     #[test]
     fn test_delete_entity_with_people() {
         let mut db = crate::test_utils::init_test_with_fixture();
-        manage_physics(&mut db);
 
-        // Physics has a member, and no store location: the member blocks the
-        // deletion.
+        // Physics has a member, its manager, and no store location: the member
+        // blocks the deletion.
         let error = delete_entity(&mut db, 3).unwrap_err();
         assert!(
             error.to_string().contains("FOREIGN KEY constraint failed"),
@@ -305,7 +310,6 @@ mod tests {
     #[test]
     fn test_delete_entity_after_removing_members() {
         let mut db = crate::test_utils::init_test_with_fixture();
-        manage_physics(&mut db);
         db.execute(
             "DELETE FROM personentities WHERE personentities_entity_id = 3",
             [],
@@ -353,8 +357,10 @@ mod tests {
         let db = crate::test_utils::init_test_with_fixture();
 
         assert!(entity_has_members(&db, 2).unwrap());
-        assert!(!entity_has_members(&db, 3).unwrap());
+        assert!(entity_has_members(&db, 3).unwrap());
+        assert!(!entity_has_members(&db, 4).unwrap());
         assert!(entity_has_store_locations(&db, 1).unwrap());
         assert!(!entity_has_store_locations(&db, 3).unwrap());
+        assert!(!entity_has_store_locations(&db, 4).unwrap());
     }
 }

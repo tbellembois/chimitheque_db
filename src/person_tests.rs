@@ -14,10 +14,16 @@ mod tests {
     const CHEMISTRY: [u64; 4] = [
         CHEMISTRY_MANAGER,
         CHEMISTRY_USER,
-        ALL_READER,
+        CHEMISTRY_BIOLOGY_READER,
         PRODUCT_EDITOR,
     ];
-    const BIOLOGY: [u64; 3] = [BIOLOGY_MANAGER, BIOLOGY_USER, ALL_READER];
+    const BIOLOGY: [u64; 4] = [
+        BIOLOGY_MANAGER,
+        BIOLOGY_USER,
+        CHEMISTRY_BIOLOGY_READER,
+        PHYSICS_MANAGER,
+    ];
+    const PHYSICS: [u64; 1] = [PHYSICS_MANAGER];
 
     fn count(db: &Connection, sql: &str, params: impl rusqlite::Params) -> i64 {
         db.query_row(sql, params, |row| row.get(0)).unwrap()
@@ -61,21 +67,27 @@ mod tests {
         let chemistry = sorted(CHEMISTRY.to_vec());
         let biology = sorted(BIOLOGY.to_vec());
         let with_no_entity = |ids: &[u64]| sorted([ids, &NO_ENTITY].concat());
-        let mut chemistry_and_biology = [CHEMISTRY.to_vec(), BIOLOGY.to_vec()].concat();
-        chemistry_and_biology.sort_unstable();
-        chemistry_and_biology.dedup();
+        let union = |entities: &[&[u64]]| {
+            let mut ids = entities.concat();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        };
 
         // The people of the entities of the person; the people with no entity
         // only for the admins and the managers.
         for (person_id, expected) in [
-            (ADMIN, (1..=8).collect()),
+            (ADMIN, (1..=9).collect()),
             (CHEMISTRY_MANAGER, with_no_entity(&CHEMISTRY)),
             (CHEMISTRY_USER, chemistry.clone()),
             (BIOLOGY_MANAGER, with_no_entity(&BIOLOGY)),
             (BIOLOGY_USER, biology),
             (NEW_USER, vec![]),
-            (ALL_READER, chemistry_and_biology),
+            (CHEMISTRY_BIOLOGY_READER, union(&[&CHEMISTRY, &BIOLOGY])),
             (PRODUCT_EDITOR, chemistry),
+            // The people of the managed entity, of the entity they are a
+            // member of, and with no entity.
+            (PHYSICS_MANAGER, union(&[&PHYSICS, &BIOLOGY, &NO_ENTITY])),
         ] {
             assert_eq!(
                 people_ids(&db, &RequestFilter::default(), person_id),
@@ -94,9 +106,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(people_ids(&db, &filter, ADMIN), sorted(CHEMISTRY.to_vec()));
-        // Not more than what the person can see: all.reader is in Biology too.
-        assert_eq!(people_ids(&db, &filter, BIOLOGY_MANAGER), [ALL_READER]);
-        assert_eq!(people_ids(&db, &filter, BIOLOGY_USER), [ALL_READER]);
+        // Not more than what the person can see: chemistry.biology.reader is
+        // in Biology too.
+        assert_eq!(
+            people_ids(&db, &filter, BIOLOGY_MANAGER),
+            [CHEMISTRY_BIOLOGY_READER]
+        );
+        assert_eq!(
+            people_ids(&db, &filter, BIOLOGY_USER),
+            [CHEMISTRY_BIOLOGY_READER]
+        );
 
         let filter = RequestFilter {
             search: Some("biology".to_string()),
@@ -104,7 +123,7 @@ mod tests {
         };
         assert_eq!(
             people_ids(&db, &filter, ADMIN),
-            [BIOLOGY_MANAGER, BIOLOGY_USER]
+            [BIOLOGY_MANAGER, BIOLOGY_USER, CHEMISTRY_BIOLOGY_READER]
         );
 
         let filter = RequestFilter {
@@ -166,11 +185,11 @@ mod tests {
         };
         let person_id = create_update_person(&mut db, person).unwrap();
 
-        assert_eq!(person_id, 9);
-        assert_eq!(member_entity_ids(&db, 9).unwrap(), [2]);
+        assert_eq!(person_id, 10);
+        assert_eq!(member_entity_ids(&db, 10).unwrap(), [2]);
         // The given permission only: reading the products and the entity comes
         // with the membership.
-        let mut permissions: Vec<(String, String, Option<u64>)> = person_permissions(&db, 9)
+        let mut permissions: Vec<(String, String, Option<u64>)> = person_permissions(&db, 10)
             .unwrap()
             .into_iter()
             .map(|permission| {
@@ -282,7 +301,7 @@ mod tests {
         // As an admin, they see all the people.
         assert_eq!(
             people_ids(&db, &RequestFilter::default(), CHEMISTRY_USER).len(),
-            8
+            9
         );
 
         unset_person_admin(&mut db, CHEMISTRY_USER).unwrap();
@@ -365,7 +384,12 @@ mod tests {
         for person_id in [ADMIN, CHEMISTRY_MANAGER, NEW_USER] {
             assert_eq!(person_permissions(&db, person_id).unwrap().len(), 0);
         }
-        assert_eq!(person_permissions(&db, ALL_READER).unwrap().len(), 2);
+        assert_eq!(
+            person_permissions(&db, CHEMISTRY_BIOLOGY_READER)
+                .unwrap()
+                .len(),
+            2
+        );
         assert_eq!(person_permissions(&db, 999).unwrap().len(), 0);
     }
 

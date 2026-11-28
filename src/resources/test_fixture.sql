@@ -9,13 +9,16 @@
 --   4 biology.manager    manager of Biology (2)
 --   5 biology.user       member of Biology: reads its storages, and the restricted products
 --   6 new.user           no entity: no access
---   7 all.reader         member of Chemistry and Biology: reads their storages
+--   7 chemistry.biology.reader  member of Chemistry and Biology: reads their storages
 --   8 product.editor     member of Chemistry: writes the products
+--   9 physics.manager    manager of Physics (3), and member of Biology: reads its
+--                        entity and people, not its storages
 --
 -- Members read the products, their entities and their people. Admins and
 -- managers have no permission: their rights come from their role.
 --
--- Entities: 1 Chemistry, 2 Biology, 3 Physics (no member, no store location).
+-- Entities: 1 Chemistry, 2 Biology, 3 Physics (no store location), 4 Geology
+-- (no member, no store location).
 --
 -- Store locations:
 --   Chemistry  1 Room 101 > 2 Cabinet [CA] > 3 Shelf
@@ -43,7 +46,8 @@
 INSERT INTO entity (entity_id, entity_name, entity_description) VALUES
     (1, 'Chemistry', 'Chemistry laboratory'),
     (2, 'Biology', 'Biology laboratory'),
-    (3, 'Physics', 'Physics laboratory');
+    (3, 'Physics', 'Physics laboratory'),
+    (4, 'Geology', 'Geology laboratory');
 
 -- People.
 INSERT INTO person (person_id, person_email) VALUES
@@ -52,14 +56,15 @@ INSERT INTO person (person_id, person_email) VALUES
     (4, 'biology.manager@example.com'),
     (5, 'biology.user@example.com'),
     (6, 'new.user@example.com'),
-    (7, 'all.reader@example.com'),
-    (8, 'product.editor@example.com');
+    (7, 'chemistry.biology.reader@example.com'),
+    (8, 'product.editor@example.com'),
+    (9, 'physics.manager@example.com');
 
 -- Members, and managers.
 INSERT INTO personentities (personentities_person_id, personentities_entity_id) VALUES
-    (2, 1), (3, 1), (4, 2), (5, 2), (7, 1), (7, 2), (8, 1);
+    (2, 1), (3, 1), (4, 2), (5, 2), (7, 1), (7, 2), (8, 1), (9, 3), (9, 2);
 INSERT INTO entitypeople (entitypeople_entity_id, entitypeople_person_id) VALUES
-    (1, 2), (2, 4);
+    (1, 2), (2, 4), (3, 9);
 
 -- Permissions of the regular people.
 INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES
