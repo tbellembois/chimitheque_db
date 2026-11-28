@@ -30,10 +30,14 @@ missing_panics_doc = "allow"
 struct_excessive_bools = "allow"
 too_many_lines = "allow"
 
+[features]
+# The test helpers (test_utils), for the tests of the other crates.
+test-utils = ["dep:env_logger"]
+
 [dependencies]
 chrono = { version = "0.4.44", default-features = false, features = ["serde"] }
 csv = { version = "1.4.0", default-features = false }
-env_logger = { version = "0.11.10", default-features = false }
+env_logger = { version = "0.11.10", default-features = false, optional = true }
 log = { version = "0.4.29", default-features = false }
 qrcode-png = { version = "0.4.1", default-features = false }
 regex = { version = "1.13.1", default-features = false }
@@ -47,6 +51,9 @@ chimitheque_types = { git = "https://github.com/tbellembois/chimitheque_types.gi
 chimitheque_traits = { git = "https://github.com/tbellembois/chimitheque_traits.git", branch = "main" }
 chimitheque_utils = { git = "https://github.com/tbellembois/chimitheque_utils.git", branch = "main" }
 chimitheque_defines = { git = "https://github.com/tbellembois/chimitheque_defines.git", branch = "main" }
+
+[dev-dependencies]
+env_logger = { version = "0.11.10", default-features = false }
 
 [patch."https://github.com/tbellembois/chimitheque_defines.git"]
 chimitheque_defines = { path = "../chimitheque_defines" }

@@ -30,7 +30,6 @@ pub fn init_test() -> Connection {
 }
 
 /// The people of the test fixture (`resources/test_fixture.sql`), by profile.
-#[cfg(test)]
 pub mod profiles {
     /// The admin, in the `admin` table.
     pub const ADMIN: u64 = 1;
@@ -66,21 +65,30 @@ pub mod profiles {
     ];
 }
 
+/// Loads the test data of `resources/test_fixture.sql`, described at the top
+/// of that file, into a database with the tables and the base data
+/// (`populate_db_with_base_data`), and the foreign keys on.
+///
+/// # Panics
+///
+/// Panics if a statement of the test data fails.
+pub fn load_test_fixture(db_connection: &Connection) {
+    db_connection
+        .execute_batch(include_str!("resources/test_fixture.sql"))
+        .unwrap();
+}
+
 /// Returns `init_test` with the base data and the test data of
-/// `resources/test_fixture.sql`, described at the top of that file. The
-/// foreign keys are on.
+/// `resources/test_fixture.sql` (see [`load_test_fixture`]).
 ///
 /// # Panics
 ///
 /// Panics if the base data or a statement of the test data fails.
-#[cfg(test)]
 #[must_use]
 pub fn init_test_with_fixture() -> Connection {
     let mut db_connection = init_test();
     crate::init::populate_db_with_base_data(&mut db_connection).unwrap();
-    db_connection
-        .execute_batch(include_str!("resources/test_fixture.sql"))
-        .unwrap();
+    load_test_fixture(&db_connection);
     db_connection
 }
 

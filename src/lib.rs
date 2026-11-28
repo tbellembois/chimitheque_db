@@ -82,7 +82,10 @@ pub mod supplierref;
 pub mod symbol;
 /// Product tags.
 pub mod tag;
-/// Test helpers.
+/// Test helpers: an in-memory database with the test fixture, and its
+/// profiles. Compiled for the tests, and for the tests of the other crates
+/// with the `test-utils` feature.
+#[cfg(any(test, feature = "test-utils"))]
 pub mod test_utils;
 /// Units.
 pub mod unit;
