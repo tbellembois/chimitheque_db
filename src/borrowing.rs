@@ -170,6 +170,27 @@ pub fn toggle_storage_borrowing(
     Ok(())
 }
 
+/// Returns the lender and the borrower of the storage, or `None` when it is
+/// not borrowed: a storage is borrowed once at most.
+///
+/// # Errors
+///
+/// Returns an error if the query fails.
+pub fn storage_borrowing(
+    db_connection: &Connection,
+    storage_id: u64,
+) -> Result<Option<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
+    match db_connection.query_row(
+        "SELECT person, borrower FROM borrowing WHERE storage = ?1",
+        [storage_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ) {
+        Ok(borrowing) => Ok(Some(borrowing)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(err) => Err(Box::new(err)),
+    }
+}
+
 #[cfg(test)]
 #[path = "borrowing_tests.rs"]
 mod borrowing_tests;

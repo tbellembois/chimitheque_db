@@ -81,4 +81,14 @@ mod tests {
         assert!(is_borrowed(&db, 2));
         assert_eq!(borrowing_comment(&db, 2), None);
     }
+
+    #[test]
+    fn test_storage_borrowing() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // Storage 1, lent by chemistry.manager to chemistry.user.
+        assert_eq!(storage_borrowing(&db, 1).unwrap(), Some((2, 3)));
+        assert_eq!(storage_borrowing(&db, 2).unwrap(), None);
+        assert_eq!(storage_borrowing(&db, 999_999).unwrap(), None);
+    }
 }

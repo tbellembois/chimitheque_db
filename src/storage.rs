@@ -1877,6 +1877,22 @@ pub fn storage_is_history(
     )?)
 }
 
+/// Returns whether the storage is archived; false for an unknown storage.
+///
+/// # Errors
+///
+/// Returns an error if the query fails.
+pub fn storage_is_archived(
+    db_connection: &Connection,
+    storage_id: u64,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(db_connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM storage WHERE storage_id = ?1 AND storage_archive = 1)",
+        [storage_id],
+        |row| row.get(0),
+    )?)
+}
+
 /// Returns the entity id of the store location of the storage, or `None` for
 /// an unknown storage.
 ///

@@ -319,6 +319,15 @@ mod tests {
         assert!(!storage_is_history(&db, 999_999).unwrap());
     }
 
+    #[test]
+    fn test_storage_is_archived() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        assert!(storage_is_archived(&db, 3).unwrap());
+        assert!(!storage_is_archived(&db, 2).unwrap());
+        assert!(!storage_is_archived(&db, 999_999).unwrap());
+    }
+
     // A new liter of sodium chloride (3) on Shelf (3), saved by chemistry.user.
     fn new_storage() -> StorageStruct {
         let mut storage = StorageStruct::default();
