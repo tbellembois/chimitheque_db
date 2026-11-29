@@ -229,6 +229,31 @@ mod tests {
     }
 
     #[test]
+    fn test_update_entity_without_managers_keeps_them() {
+        let mut db = crate::test_utils::init_test_with_fixture();
+
+        // Renamed without its managers: chemistry.manager stays the manager.
+        let entity = EntityStruct {
+            entity_id: Some(1),
+            entity_name: "Organic chemistry".to_string(),
+            managers: None,
+            ..Default::default()
+        };
+        create_update_entity(&mut db, entity).unwrap();
+        assert_eq!(manager_ids(&db, 1), [2]);
+
+        // An empty list removes them.
+        let entity = EntityStruct {
+            entity_id: Some(1),
+            entity_name: "Organic chemistry".to_string(),
+            managers: Some(vec![]),
+            ..Default::default()
+        };
+        create_update_entity(&mut db, entity).unwrap();
+        assert_eq!(manager_ids(&db, 1), [0u64; 0]);
+    }
+
+    #[test]
     fn test_update_entity() {
         let mut db = crate::test_utils::init_test_with_fixture();
 

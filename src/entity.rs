@@ -326,9 +326,11 @@ pub fn get_entities(
 /// matches the provided entity's manager list exactly. It performs the following operations:
 ///
 /// 1. Validates that the entity has an `entity_id` (returns `EntityError::MissingEntityId` if missing)
-/// 2. Deletes all existing entity-people associations for the entity
-/// 3. If the entity has managers in the `EntityStruct`, sets each one with `set_person_manager()`,
-///    which also deletes their permissions: a manager's rights come from their role
+/// 2. Without managers in the `EntityStruct` (`None`), keeps the managers: an entity saved
+///    without its managers, e.g. renamed, keeps them. An empty list removes them.
+/// 3. Deletes all existing entity-people associations for the entity
+/// 4. Sets each manager of the `EntityStruct` with `set_person_manager()`, which also deletes
+///    their permissions: a manager's rights come from their role
 ///
 /// The function uses a database transaction to ensure all delete and insert operations
 /// succeed or fail together, maintaining data consistency.
@@ -359,6 +361,11 @@ fn create_update_entity_managers(
         return Err(Box::new(EntityError::MissingEntityId));
     };
 
+    // Without managers, the entity keeps them.
+    let Some(managers) = &entity.managers else {
+        return Ok(());
+    };
+
     // Lazily remove all entity managers.
     let (delete_sql, delete_values) = Query::delete()
         .from_table(Entitypeople::Table)
@@ -371,14 +378,12 @@ fn create_update_entity_managers(
     _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
     // Adding new ones.
-    if let Some(managers) = &entity.managers {
-        for manager in managers {
-            let Some(person_id) = manager.person_id else {
-                return Err(Box::new(EntityError::MissingPersonId));
-            };
+    for manager in managers {
+        let Some(person_id) = manager.person_id else {
+            return Err(Box::new(EntityError::MissingPersonId));
+        };
 
-            set_person_manager(db_transaction, person_id, entity_id)?;
-        }
+        set_person_manager(db_transaction, person_id, entity_id)?;
     }
 
     Ok(())
