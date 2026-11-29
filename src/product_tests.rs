@@ -406,6 +406,77 @@ mod tests {
     }
 
     #[test]
+    fn test_get_products_with_storage_filters() {
+        let db = crate::test_utils::init_test_with_fixture();
+        db.execute_batch("UPDATE storage SET storage_to_destroy = 1 WHERE storage_id = 6;")
+            .unwrap();
+        let filter = |change: fn(&mut RequestFilter)| {
+            let mut filter = RequestFilter::default();
+            change(&mut filter);
+            filter
+        };
+
+        // The products with a current storage matching the filters, as the
+        // admin: archived storages included (3, of Ethanol, in the Fridge),
+        // history rows not (4, of storage 2).
+        for (case, filter, expected) in [
+            ("Chemistry", filter(|f| f.entity = Some(1)), vec![1, 2, 4]),
+            ("Biology", filter(|f| f.entity = Some(2)), vec![2, 5]),
+            ("Physics", filter(|f| f.entity = Some(3)), vec![]),
+            ("Shelf", filter(|f| f.store_location = Some(3)), vec![1, 2]),
+            ("Fridge", filter(|f| f.store_location = Some(4)), vec![2]),
+            ("storage 5", filter(|f| f.storage = Some(5)), vec![4]),
+            ("history row 4", filter(|f| f.storage = Some(4)), vec![]),
+            (
+                "barcode",
+                filter(|f| f.storage_barecode = Some("CB".to_string())),
+                vec![2, 5],
+            ),
+            (
+                "batch",
+                filter(|f| f.storage_batch_number = Some("B-001".to_string())),
+                vec![1],
+            ),
+            (
+                "to destroy",
+                filter(|f| f.storage_to_destroy = true),
+                vec![5],
+            ),
+            // Several filters on the same storage: Ethanol is in Biology and
+            // has a CA barcode, but on two storages.
+            (
+                "Biology and CA",
+                filter(|f| {
+                    f.entity = Some(2);
+                    f.storage_barecode = Some("CA".to_string());
+                }),
+                vec![],
+            ),
+            (
+                "Chemistry and CA",
+                filter(|f| {
+                    f.entity = Some(1);
+                    f.storage_barecode = Some("CA".to_string());
+                }),
+                vec![1, 2, 4],
+            ),
+        ] {
+            assert_eq!(product_ids(&db, filter, 1), expected, "{case}");
+        }
+
+        // The storages the person borrowed: storage 1, of Water, by
+        // chemistry.user; none by the admin.
+        let borrowing = filter(|f| f.borrowing = true);
+        assert_eq!(product_ids(&db, borrowing.clone(), 3), [1]);
+        assert_eq!(product_ids(&db, borrowing, 1), [0u64; 0]);
+        let borrowing_in_biology = filter(|f| {
+            f.borrowing = true;
+            f.entity = Some(2);
+        });
+        assert_eq!(product_ids(&db, borrowing_in_biology, 3), [0u64; 0]);
+    }
+
+    #[test]
     fn test_get_products_with_product_specificity_filter() {
         let db = crate::test_utils::init_test_with_fixture();
 

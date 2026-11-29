@@ -1282,6 +1282,15 @@ pub fn get_products(
         return Ok((vec![], 0));
     }
 
+    // The storage filters, matched by one storage of the product.
+    let has_storage_filter = filter.store_location.is_some()
+        || filter.entity.is_some()
+        || filter.storage_to_destroy
+        || filter.storage_barecode.is_some()
+        || filter.storage_batch_number.is_some()
+        || filter.storage.is_some()
+        || filter.borrowing;
+
     // Create common query statement.
     let mut expression = Query::select();
     expression
@@ -1613,71 +1622,73 @@ pub fn get_products(
             },
             |_| {},
         )
+        //
+        // storages: the products with a current storage (not a history row,
+        // archived ones included) matching all the storage filters
+        //
         .conditions(
-            filter.store_location.is_some(),
+            has_storage_filter,
             |q| {
-                q.and_where(
-                    Expr::col(StoreLocation::StoreLocationId).eq(filter.store_location.unwrap()),
-                );
+                let mut storages = Query::select();
+                storages
+                    .expr(Expr::val(1))
+                    .from(Storage::Table)
+                    .join(
+                        JoinType::Join,
+                        StoreLocation::Table,
+                        Expr::col((StoreLocation::Table, StoreLocation::StoreLocationId))
+                            .equals((Storage::Table, Storage::StoreLocation)),
+                    )
+                    .and_where(
+                        Expr::col((Storage::Table, Storage::Product))
+                            .equals((Product::Table, Product::ProductId)),
+                    )
+                    .and_where(Expr::col((Storage::Table, Storage::Storage)).is_null());
+                if let Some(store_location_id) = filter.store_location {
+                    storages.and_where(
+                        Expr::col((Storage::Table, Storage::StoreLocation)).eq(store_location_id),
+                    );
+                }
+                if let Some(entity_id) = filter.entity {
+                    storages.and_where(
+                        Expr::col((StoreLocation::Table, StoreLocation::Entity)).eq(entity_id),
+                    );
+                }
+                if filter.storage_to_destroy {
+                    storages.and_where(Expr::col((Storage::Table, Storage::StorageToDestroy)).eq(true));
+                }
+                if let Some(barecode) = &filter.storage_barecode {
+                    storages.and_where(
+                        Expr::col((Storage::Table, Storage::StorageBarecode))
+                            .like(format!("%{barecode}%")),
+                    );
+                }
+                if let Some(batch_number) = &filter.storage_batch_number {
+                    storages.and_where(
+                        Expr::col((Storage::Table, Storage::StorageBatchNumber))
+                            .like(format!("%{batch_number}%")),
+                    );
+                }
+                if let Some(storage_id) = filter.storage {
+                    storages.and_where(Expr::col((Storage::Table, Storage::StorageId)).eq(storage_id));
+                }
+                if filter.borrowing {
+                    storages.and_where(Expr::exists(
+                        Query::select()
+                            .expr(Expr::val(1))
+                            .from(Borrowing::Table)
+                            .and_where(
+                                Expr::col((Borrowing::Table, Borrowing::Storage))
+                                    .equals((Storage::Table, Storage::StorageId)),
+                            )
+                            .and_where(Expr::col((Borrowing::Table, Borrowing::Borrower)).eq(person_id))
+                            .take(),
+                    ));
+                }
+                q.and_where(Expr::exists(storages.take()));
             },
             |_| {},
         )
-        .conditions(
-            filter.entity.is_some(),
-                    |q| {
-                        q.and_where(
-                            Expr::col(Entity::EntityId).eq(filter.entity.unwrap()),
-                        );
-                    },
-                    |_| {},
-        )
-        .conditions(
-            filter.storage_to_destroy,
-            |q| {
-                q.and_where(Expr::col(Storage::StorageToDestroy).eq(filter.storage_to_destroy));
-            },
-            |_| {},
-        )
-        .conditions(
-            filter.storage_barecode.is_some(),
-            |q| {
-                q.and_where(
-                    Expr::col(Storage::StorageBarecode).like(format!("%{}%",filter.storage_barecode.unwrap())),
-                );
-            },
-            |_| {},
-        )
-        .conditions(
-            filter.storage_batch_number.is_some(),
-            |q| {
-                q.and_where(
-                    Expr::col(Storage::StorageBatchNumber).like(format!("%{}%",filter.storage_batch_number.unwrap())),
-                );
-            },
-            |_| {},
-        )
-        .conditions(
-            filter.storage.is_some(),
-            |q| {
-                q.and_where(
-                    Expr::col(Storage::StorageId).eq(filter.storage.unwrap()),
-                );
-            },
-            |_| {},
-        )
-        .conditions(
-            filter.borrowing,
-            |q| {
-                q.join(
-                    // borrowing
-                    JoinType::Join,
-                    Borrowing::Table,
-                    Expr::col((Borrowing::Table, Borrowing::Storage))
-                        .equals((Storage::Table, Storage::StorageId)),
-                );
-                q.and_where(Expr::col((Borrowing::Table, Borrowing::Borrower)).eq(person_id));
-            },
-            |_| {},)
         .conditions(
             filter.producer_ref.is_some(),
             |q| {

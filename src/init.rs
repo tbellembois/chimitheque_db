@@ -8,7 +8,8 @@ use chimitheque_types::{
 };
 use log::{debug, error, info};
 use rusqlite::{
-    Batch, Connection, OpenFlags, Transaction, fallible_iterator::FallibleIterator, params,
+    Batch, Connection, OpenFlags, Transaction, config::DbConfig,
+    fallible_iterator::FallibleIterator, params,
 };
 use std::env;
 use std::path::Path;
@@ -26,6 +27,7 @@ pub fn connect_test() -> Connection {
     let sql_extension_regex = Path::new(sql_extension_dir.as_str()).join("regex0.so");
 
     let db_connection = Connection::open_in_memory().unwrap();
+    reject_double_quoted_strings(&db_connection).unwrap();
     unsafe {
         db_connection
             .load_extension(sql_extension_regex, None::<&str>)
@@ -38,6 +40,15 @@ pub fn connect_test() -> Connection {
         .expect("Failed to enable foreign keys");
 
     db_connection
+}
+
+/// Rejects the double-quoted strings: SQLite would read an unknown
+/// double-quoted column, e.g. of a table missing from a query, as a string, and
+/// silently return no row instead of an error. The strings are single-quoted.
+fn reject_double_quoted_strings(db_connection: &Connection) -> Result<(), rusqlite::Error> {
+    db_connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, false)?;
+    db_connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DDL, false)?;
+    Ok(())
 }
 
 /// Opens or creates the database at `db_path`, loads the regex extension and
@@ -55,6 +66,7 @@ pub fn connect(db_path: &str) -> Result<Connection, rusqlite::Error> {
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_FULL_MUTEX,
     )?;
+    reject_double_quoted_strings(&db_connection)?;
     unsafe {
         db_connection
             .load_extension(sql_extension_regex, None::<&str>)

@@ -1358,13 +1358,13 @@ fn compute_storage_barecode_parts(
 
     let (maybe_barecode_major, maybe_barecode_minor): (Option<u64>, Option<u64>) = db_transaction
         .query_row(
-        r#"
+        r"
         SELECT
           MAX(
             CAST(regex_capture(
-              "^[_a-zA-Z]+(?P<barecode_major>[0-9]+)\.[0-9]+$",
+              '^[_a-zA-Z]+(?P<barecode_major>[0-9]+)\.[0-9]+$',
               storage_barecode,
-              "barecode_major"
+              'barecode_major'
             ) AS INTEGER)
           ) AS barecode_major,
           MAX(
@@ -1380,10 +1380,10 @@ fn compute_storage_barecode_parts(
           AND store_location.entity = (?2)
           AND storage.storage IS NULL
           AND regexp(
-            "^[_a-zA-Z]+[0-9]+\.[0-9]+$",
+            '^[_a-zA-Z]+[0-9]+\.[0-9]+$',
             storage_barecode
           );
-		"#,
+		",
         [product_id, entity_id],
         |row| {
             let barecode_major = row
