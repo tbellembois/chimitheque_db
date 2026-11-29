@@ -266,24 +266,27 @@ pub fn get_people(
         SortOrder::Desc => Order::Desc,
     };
 
-    // The people of the entities the person belongs to (all the entities for
-    // an admin), and, for an admin or a manager, the people with no entity yet.
-    let mut visible = Expr::col((Person::Table, Person::PersonId)).in_subquery(
-        Query::select()
-            .column((
-                Personentities::Table,
-                Personentities::PersonentitiesPersonId,
-            ))
-            .from(Personentities::Table)
-            .and_where(
-                Expr::col((
+    // The person themselves, the people of the entities the person belongs to
+    // (all the entities for an admin), and, for an admin or a manager, the
+    // people with no entity yet.
+    let mut visible = Expr::col((Person::Table, Person::PersonId))
+        .eq(person_id)
+        .or(Expr::col((Person::Table, Person::PersonId)).in_subquery(
+            Query::select()
+                .column((
                     Personentities::Table,
-                    Personentities::PersonentitiesEntityId,
+                    Personentities::PersonentitiesPersonId,
                 ))
-                .in_subquery(crate::permission::person_entity_ids(person_id)),
-            )
-            .take(),
-    );
+                .from(Personentities::Table)
+                .and_where(
+                    Expr::col((
+                        Personentities::Table,
+                        Personentities::PersonentitiesEntityId,
+                    ))
+                    .in_subquery(crate::permission::person_entity_ids(person_id)),
+                )
+                .take(),
+        ));
     if crate::permission::person_manages_entity(db_connection, person_id, None)? {
         visible = visible.or(
             Expr::col((Person::Table, Person::PersonId)).not_in_subquery(

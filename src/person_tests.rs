@@ -74,15 +74,16 @@ mod tests {
             ids
         };
 
-        // The people of the entities of the person; the people with no entity
-        // only for the admins and the managers.
+        // The person themselves, and the people of the entities of the
+        // person; the people with no entity only for the admins and the
+        // managers.
         for (person_id, expected) in [
             (ADMIN, (1..=9).collect()),
             (CHEMISTRY_MANAGER, with_no_entity(&CHEMISTRY)),
             (CHEMISTRY_USER, chemistry.clone()),
             (BIOLOGY_MANAGER, with_no_entity(&BIOLOGY)),
             (BIOLOGY_USER, biology),
-            (NEW_USER, vec![]),
+            (NEW_USER, vec![NEW_USER]),
             (CHEMISTRY_BIOLOGY_READER, union(&[&CHEMISTRY, &BIOLOGY])),
             (PRODUCT_EDITOR, chemistry),
             // The people of the managed entity, of the entity they are a
