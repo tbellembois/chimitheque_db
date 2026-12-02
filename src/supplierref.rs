@@ -2,7 +2,6 @@ use chimitheque_types::{
     requestfilter::RequestFilter, supplier::Supplier as SupplierStruct,
     supplierref::SupplierRef as SupplierRefStruct,
 };
-use chimitheque_utils::string::{Transform, clean_required_text};
 use log::debug;
 use rusqlite::{Connection, Row};
 use sea_query::{
@@ -173,16 +172,11 @@ pub fn create_update_supplier_ref(
 ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
     debug!("create_update_supplier_ref: {supplier_ref:#?}");
 
-    // Rejected here rather than by the database.
-    let clean_supplier_ref_label =
-        clean_required_text(&supplier_ref.supplier_ref_label, Transform::None)
-            .ok_or("supplier_ref_label is empty")?;
-
     // Update request: list of (columns, values) pairs to insert.
     let columns_values = vec![
         (
             SupplierRef::SupplierRefLabel,
-            clean_supplier_ref_label.clone().into(),
+            supplier_ref.supplier_ref_label.clone().into(),
         ),
         (
             SupplierRef::Supplier,
@@ -193,7 +187,7 @@ pub fn create_update_supplier_ref(
     // Create request: list of columns and values to insert.
     let columns = vec![SupplierRef::SupplierRefLabel, SupplierRef::Supplier];
     let values = vec![
-        SimpleExpr::Value(clean_supplier_ref_label.into()),
+        SimpleExpr::Value(supplier_ref.supplier_ref_label.clone().into()),
         SimpleExpr::Value(supplier_ref.supplier.supplier_id.into()),
     ];
 

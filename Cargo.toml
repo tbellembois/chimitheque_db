@@ -49,7 +49,6 @@ serde_json = { version = "1.0.149", default-features = false }
 
 chimitheque_types = { git = "https://github.com/tbellembois/chimitheque_types.git", branch = "main" }
 chimitheque_traits = { git = "https://github.com/tbellembois/chimitheque_traits.git", branch = "main" }
-chimitheque_utils = { git = "https://github.com/tbellembois/chimitheque_utils.git", branch = "main" }
 chimitheque_defines = { git = "https://github.com/tbellembois/chimitheque_defines.git", branch = "main" }
 
 [dev-dependencies]

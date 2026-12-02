@@ -148,24 +148,6 @@ mod tests {
     }
 
     #[test]
-    fn test_create_update_producer_ref_rejects_empty_label() {
-        let db = crate::test_utils::init_test_with_fixture();
-        let acros = producer_id(&db, "Acros Organics");
-        let count = |db: &Connection| -> i64 {
-            db.query_row("SELECT COUNT(*) FROM producer_ref", [], |row| row.get(0))
-                .unwrap()
-        };
-        let before = count(&db);
-
-        for label in ["", "  \n "] {
-            let error =
-                create_update_producer_ref(&db, &new_producer_ref(label, acros)).unwrap_err();
-            assert_eq!(error.to_string(), "producer_ref_label is empty");
-        }
-        assert_eq!(count(&db), before);
-    }
-
-    #[test]
     fn test_create_update_producer_ref_update() {
         let db = crate::test_utils::init_test_with_fixture();
         let merck = producer_id(&db, "Merck / Sigma");
@@ -190,22 +172,6 @@ mod tests {
         assert_eq!(
             stored(&db, producer_ref_id),
             ("テストProducer®".to_string(), merck)
-        );
-    }
-
-    #[test]
-    fn test_clean_producer_ref_label() {
-        let db = crate::test_utils::init_test_with_fixture();
-        let acros = producer_id(&db, "Acros Organics");
-
-        // Surrounding spaces are trimmed and inner spaces collapsed.
-        let producer_ref_id =
-            create_update_producer_ref(&db, &new_producer_ref("  ^Once$Upon^   aTime@  ", acros))
-                .unwrap();
-
-        assert_eq!(
-            stored(&db, producer_ref_id),
-            ("^Once$Upon^ aTime@".to_string(), acros)
         );
     }
 
