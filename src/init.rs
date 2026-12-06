@@ -582,20 +582,47 @@ mod tests {
         db_connection
             .execute_batch(
                 "INSERT INTO name (name_id, name_label) VALUES (1, 'ETHANOL');
-                 INSERT INTO person (person_id, person_email) VALUES (1, 'admin@example.com');",
+                 INSERT INTO person (person_id, person_email) VALUES (1, 'admin@example.com');
+                 INSERT INTO producer (producer_id, producer_label) VALUES (1, 'P');
+                 INSERT INTO producer_ref (producer_ref_id, producer_ref_label, producer) VALUES (1, 'REF', 1);",
             )
             .unwrap();
 
-        let insert = |product_id: i64, product_type: &str| {
+        let insert = |product_id: i64, product_type: &str, producer_ref: Option<i64>| {
             db_connection.execute(
-                "INSERT INTO product (product_id, product_type, name, person) VALUES (?1, ?2, 1, 1)",
-                params![product_id, product_type],
+                "INSERT INTO product (product_id, product_type, name, person, producer_ref)
+                 VALUES (?1, ?2, 1, 1, ?3)",
+                params![product_id, product_type, producer_ref],
             )
         };
-        for (product_id, product_type) in [(1, "chem"), (2, "bio"), (3, "cons")] {
-            insert(product_id, product_type).unwrap();
+        for (product_id, product_type, producer_ref) in [
+            (1, "chem", None),
+            (2, "chem", Some(1)),
+            (3, "bio", Some(1)),
+            (4, "cons", Some(1)),
+        ] {
+            insert(product_id, product_type, producer_ref).unwrap();
         }
-        let error = insert(4, "xyz").unwrap_err();
+        // Biological products and consumables need a producer reference.
+        for (product_id, product_type) in [(5, "bio"), (6, "cons")] {
+            let error = insert(product_id, product_type, None).unwrap_err();
+            assert!(
+                error.to_string().contains("CHECK constraint failed"),
+                "{product_type}: {error}"
+            );
+        }
+        let error = db_connection
+            .execute(
+                "UPDATE product SET producer_ref = NULL WHERE product_id = 3",
+                [],
+            )
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("CHECK constraint failed"),
+            "{error}"
+        );
+
+        let error = insert(7, "xyz", None).unwrap_err();
         assert!(
             error.to_string().contains("CHECK constraint failed"),
             "{error}"
@@ -1056,6 +1083,19 @@ mod tests {
                  FROM product LEFT JOIN unit ON unit_id = unit_temperature ORDER BY product_id"
             ),
             ["1 chem °C", "2 chem K", "3 chem -", "4 bio -", "5 cons -"]
+        );
+
+        // The consumable without producer reference is given the "unknown" one,
+        // of an "unknown" producer; the other products keep theirs.
+        assert_eq!(
+            rows(
+                "SELECT product_id || ' ' || IFNULL(producer_ref_label || ' of ' || producer_label, '-')
+                 FROM product
+                 LEFT JOIN producer_ref ON producer_ref_id = product.producer_ref
+                 LEFT JOIN producer ON producer.producer_id = producer_ref.producer
+                 ORDER BY product_id"
+            ),
+            ["1 -", "2 -", "3 -", "4 REF of P", "5 unknown of unknown"]
         );
 
         // The storages, with the new units; the unit with no type is lost.

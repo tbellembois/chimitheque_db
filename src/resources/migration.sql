@@ -200,6 +200,27 @@ SELECT producerref_id,
 	producer
 FROM Y.producerref;
 
+-- Biological products and consumables need a producer reference. The products
+-- of the previous version become consumables when they have a number per
+-- carton (see their type below): those without a producer reference are given
+-- an "unknown" one, of an "unknown" producer, created only when needed.
+CREATE TEMP TABLE consumable_without_producer AS
+SELECT product_id
+FROM Y.product
+WHERE product_number_per_carton IS NOT NULL AND product_number_per_carton != 0
+	AND producerref IS NULL;
+
+INSERT INTO producer (producer_label)
+SELECT 'unknown'
+WHERE EXISTS (SELECT 1 FROM consumable_without_producer)
+	AND NOT EXISTS (SELECT 1 FROM producer WHERE producer_label = 'unknown');
+
+INSERT OR IGNORE INTO producer_ref (producer_ref_label, producer)
+SELECT 'unknown', producer_id
+FROM producer
+WHERE producer_label = 'unknown'
+	AND EXISTS (SELECT 1 FROM consumable_without_producer);
+
 INSERT into product (
 	product_id,
 	product_type,
@@ -255,12 +276,22 @@ SELECT product_id,
 	physicalstate,
 	signalword,
 	name,
-	producerref,
+	CASE
+		WHEN product_id IN (SELECT product_id FROM consumable_without_producer) THEN (
+			SELECT producer_ref_id
+			FROM producer_ref
+			JOIN producer ON producer.producer_id = producer_ref.producer
+			WHERE producer_label = 'unknown' AND producer_ref_label = 'unknown'
+		)
+		ELSE producerref
+	END,
 	unit_temperature,
 	category,
 	product_number_per_carton,
 	product_number_per_bag
 FROM Y.product;
+
+DROP TABLE consumable_without_producer;
 
 
 INSERT INTO productclassesofcompounds (

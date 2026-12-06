@@ -27,7 +27,9 @@
 --                         > 7 Freezer (empty)
 --
 -- Producer and supplier references: 1-3 of Acros Organics, 4 of Merck / Sigma;
--- Ethanol uses producer reference 1 and supplier reference 1.
+-- Ethanol uses producer reference 1 and supplier reference 1, Bovine serum
+-- albumin and Pipette tips producer reference 4 (biological products and
+-- consumables need one).
 --
 -- Products: 1 Water, 2 Ethanol (the most complete), 3 Sodium chloride (no
 -- storage), 4 Acetone (restricted), 5 Bovine serum albumin (bio), 6 Pipette
@@ -129,10 +131,10 @@ INSERT INTO product (product_id, product_type, product_restricted, name, person,
         (SELECT physical_state_id FROM physical_state WHERE physical_state_label = 'liquid'),
         (SELECT signal_word_id FROM signal_word WHERE signal_word_label = 'danger'), NULL, NULL,
         NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
-    (5, 'bio', 0, 5, 4, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    (5, 'bio', 0, 5, 4, NULL, NULL, NULL, NULL, NULL, NULL, 4,
         (SELECT category_id FROM category WHERE category_label = 'Antibody'),
         NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
-    (6, 'cons', 0, 6, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    (6, 'cons', 0, 6, 1, NULL, NULL, NULL, NULL, NULL, NULL, 4, NULL,
         NULL, NULL, NULL, NULL, NULL, NULL, NULL, 100);
 
 -- Product links: Ethanol (2) has them all, Acetone (4) a few.

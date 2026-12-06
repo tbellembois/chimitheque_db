@@ -231,6 +231,8 @@ CREATE TABLE IF NOT EXISTS "product" (
 	"category"	INTEGER,
 	"product_number_per_carton"	INTEGER CHECK ("product_number_per_carton" > 0),
 	"product_number_per_bag"	INTEGER CHECK ("product_number_per_bag" > 0),
+	-- Biological products and consumables need a producer reference.
+	CHECK ("product_type" = 'chem' OR "producer_ref" IS NOT NULL),
 	PRIMARY KEY("product_id"),
 	FOREIGN KEY("cas_number") REFERENCES "cas_number"("cas_number_id"),
 	FOREIGN KEY("category") REFERENCES "category"("category_id"),
