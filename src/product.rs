@@ -1104,8 +1104,8 @@ pub(crate) fn csv_list<T>(items: Option<Vec<T>>, label: impl Fn(T) -> String) ->
 
 /// Returns the products matching the filter that the person can see, as CSV.
 ///
-/// Every field is exported, except those depending on the person (bookmark,
-/// storage counts, barcodes, availability). Lists are separated by `|`.
+/// The bookmark, the storage counts, the barcodes, the availability and the
+/// CMR summary are not exported. Lists are separated by `|`.
 pub fn export_products(
     db_connection: &Connection,
     filter: RequestFilter,
@@ -1114,7 +1114,7 @@ pub fn export_products(
     debug!("filter:{filter:?}");
     debug!("person_id:{person_id:?}");
 
-    let (products, _) = get_products(db_connection, filter, person_id)?;
+    let (products, _) = query_products(db_connection, filter, person_id, true)?;
 
     let vec: Vec<u8> = vec![];
     let buffer = BufWriter::new(vec);
@@ -1253,8 +1253,21 @@ pub fn get_products(
     filter: RequestFilter,
     person_id: u64,
 ) -> Result<(Vec<ProductStruct>, usize), Box<dyn std::error::Error + Send + Sync>> {
+    query_products(db_connection, filter, person_id, false)
+}
+
+/// The products of `get_products`. For the export, the fields it does not
+/// write are not fetched (see `export_products`), nor the count: 0 is
+/// returned instead.
+fn query_products(
+    db_connection: &Connection,
+    filter: RequestFilter,
+    person_id: u64,
+    export: bool,
+) -> Result<(Vec<ProductStruct>, usize), Box<dyn std::error::Error + Send + Sync>> {
     debug!("filter:{filter:?}");
     debug!("person_id:{person_id:?}");
+    debug!("export:{export:?}");
 
     // Can the person read the restricted products?
     let has_rproducts_permission =
@@ -1422,86 +1435,6 @@ pub fn get_products(
                 .equals((Alias::new("unit_molecular_weight"), Unit::UnitId)),
         )
         //
-        // hazard statements
-        //
-        .join(
-            JoinType::LeftJoin,
-            Producthazardstatements::Table,
-            Expr::col((
-                Producthazardstatements::Table,
-                Producthazardstatements::ProducthazardstatementsProductId,
-            ))
-            .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            JoinType::LeftJoin,
-            HazardStatement::Table,
-            Expr::col((HazardStatement::Table, HazardStatement::HazardStatementId)).equals((
-                Producthazardstatements::Table,
-                Producthazardstatements::ProducthazardstatementsHazardStatementId,
-            )),
-        )
-        //
-        // precautionary statements
-        //
-        .join(
-            JoinType::LeftJoin,
-            Productprecautionarystatements::Table,
-            Expr::col((
-                Productprecautionarystatements::Table,
-                Productprecautionarystatements::ProductprecautionarystatementsProductId,
-            ))
-            .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            JoinType::LeftJoin,
-            PrecautionaryStatement::Table,
-            Expr::col((PrecautionaryStatement::Table, PrecautionaryStatement::PrecautionaryStatementId)).equals((
-                Productprecautionarystatements::Table,
-                Productprecautionarystatements::ProductprecautionarystatementsPrecautionaryStatementId,
-            )),
-        )
-        //
-        // symbols
-        //
-        .join(
-            JoinType::LeftJoin,
-            Productsymbols::Table,
-            Expr::col((
-                Productsymbols::Table,
-                Productsymbols::ProductsymbolsProductId,
-            ))
-            .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            JoinType::LeftJoin,
-            Symbol::Table,
-            Expr::col((Symbol::Table, Symbol::SymbolId)).equals((
-                Productsymbols::Table,
-                Productsymbols::ProductsymbolsSymbolId,
-            )),
-        )
-        //
-        // tags
-        //
-        .join(
-            JoinType::LeftJoin,
-            Producttags::Table,
-            Expr::col((
-                Producttags::Table,
-                Producttags::ProducttagsProductId,
-            ))
-            .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            JoinType::LeftJoin,
-            Tag::Table,
-            Expr::col((Tag::Table, Tag::TagId)).equals((
-                Producttags::Table,
-                Producttags::ProducttagsTagId,
-            )),
-        )
-        //
         // restricted products?
         //
         .conditions(
@@ -1598,27 +1531,56 @@ pub fn get_products(
         .conditions(
             filter.is_cmr,
             |q| {
-                q.and_where(Expr::col(CasNumber::CasNumberCmr).is_not_null())
-                    .and_where(Expr::col(HazardStatement::HazardStatementCmr).is_not_null());
+                // A CMR CAS number, or a CMR hazard statement.
+                //
+                // Here and in the link filters below, `product_id IN (SELECT ...)`,
+                // not `EXISTS`: SQLite 3.51.1 (bundled by rusqlite) returns a row once
+                // per matching link with `EXISTS (... AND item IN (...))`.
+                q.cond_where(any![
+                    Expr::col((CasNumber::Table, CasNumber::CasNumberCmr)).is_not_null(),
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((
+                                Producthazardstatements::Table,
+                                Producthazardstatements::ProducthazardstatementsProductId,
+                            ))
+                            .from(Producthazardstatements::Table)
+                            .join(
+                                JoinType::Join,
+                                HazardStatement::Table,
+                                Expr::col((HazardStatement::Table, HazardStatement::HazardStatementId))
+                                    .equals((
+                                        Producthazardstatements::Table,
+                                        Producthazardstatements::ProducthazardstatementsHazardStatementId,
+                                    )),
+                            )
+                            .and_where(
+                                Expr::col((HazardStatement::Table, HazardStatement::HazardStatementCmr))
+                                    .is_not_null(),
+                            )
+                            .take(),
+                    ),
+                ]);
             },
             |_| {},
         )
         .conditions(
             filter.name.is_some(),
             |q| {
-                q.join(
-                    // synonyms
-                    JoinType::LeftJoin,
-                    Productsynonyms::Table,
-                    Expr::col((Productsynonyms::Table, Productsynonyms::ProductsynonymsProductId))
-                    .equals((Product::Table, Product::ProductId)),
-                );
-                q.cond_where(
-                  any![
-                      Expr::col(Product::Name).eq(filter.name.unwrap()),
-                      Expr::col(Productsynonyms::ProductsynonymsNameId).eq(filter.name.unwrap()),
-                  ]
-                );
+                // By name, or by synonym.
+                q.cond_where(any![
+                    Expr::col((Product::Table, Product::Name)).eq(filter.name.unwrap()),
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Productsynonyms::Table, Productsynonyms::ProductsynonymsProductId))
+                            .from(Productsynonyms::Table)
+                            .and_where(
+                                Expr::col((Productsynonyms::Table, Productsynonyms::ProductsynonymsNameId))
+                                    .eq(filter.name.unwrap()),
+                            )
+                            .take(),
+                    ),
+                ]);
             },
             |_| {},
         )
@@ -1714,7 +1676,14 @@ pub fn get_products(
             filter.tags.is_some(),
             |q| {
                 q.and_where(
-                    Expr::col(Producttags::ProducttagsTagId).is_in(filter.tags.unwrap()));
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Producttags::Table, Producttags::ProducttagsProductId))
+                            .from(Producttags::Table)
+                            .and_where(Expr::col((Producttags::Table, Producttags::ProducttagsTagId)).is_in(filter.tags.unwrap()))
+                            .take(),
+                    ),
+                );
             },
             |_| {},
         )
@@ -1722,7 +1691,14 @@ pub fn get_products(
             filter.symbols.is_some(),
             |q| {
                 q.and_where(
-                    Expr::col(Productsymbols::ProductsymbolsSymbolId).is_in(filter.symbols.unwrap()));
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Productsymbols::Table, Productsymbols::ProductsymbolsProductId))
+                            .from(Productsymbols::Table)
+                            .and_where(Expr::col((Productsymbols::Table, Productsymbols::ProductsymbolsSymbolId)).is_in(filter.symbols.unwrap()))
+                            .take(),
+                    ),
+                );
             },
             |_| {},
         )
@@ -1730,7 +1706,14 @@ pub fn get_products(
             filter.hazard_statements.is_some(),
             |q| {
                 q.and_where(
-                    Expr::col(Producthazardstatements::ProducthazardstatementsHazardStatementId).is_in(filter.hazard_statements.unwrap()));
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Producthazardstatements::Table, Producthazardstatements::ProducthazardstatementsProductId))
+                            .from(Producthazardstatements::Table)
+                            .and_where(Expr::col((Producthazardstatements::Table, Producthazardstatements::ProducthazardstatementsHazardStatementId)).is_in(filter.hazard_statements.unwrap()))
+                            .take(),
+                    ),
+                );
             },
             |_| {},
         )
@@ -1738,7 +1721,14 @@ pub fn get_products(
             filter.precautionary_statements.is_some(),
             |q| {
                 q.and_where(
-                    Expr::col(Productprecautionarystatements::ProductprecautionarystatementsPrecautionaryStatementId).is_in(filter.precautionary_statements.unwrap()));
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Productprecautionarystatements::Table, Productprecautionarystatements::ProductprecautionarystatementsProductId))
+                            .from(Productprecautionarystatements::Table)
+                            .and_where(Expr::col((Productprecautionarystatements::Table, Productprecautionarystatements::ProductprecautionarystatementsPrecautionaryStatementId)).is_in(filter.precautionary_statements.unwrap()))
+                            .take(),
+                    ),
+                );
             },
             |_| {},
         )
@@ -1834,23 +1824,50 @@ pub fn get_products(
         )))
         .expr(Expr::col((Producer::Table, Producer::ProducerId)))
         .expr(Expr::col((Producer::Table, Producer::ProducerLabel)))
-        .expr_as(
-            Expr::case(
-                Expr::exists(
-                    Query::select()
-                        .expr(Expr::col((Bookmark::Table, Bookmark::BookmarkId)))
-                        .from(Bookmark::Table)
-                        .and_where(
-                            Expr::col((Bookmark::Table, Bookmark::Product))
-                                .equals((Product::Table, Product::ProductId)),
-                        )
-                        .and_where(Expr::col((Bookmark::Table, Bookmark::Person)).eq(person_id))
-                        .take(),
-                ),
-                Expr::val(true),
-            )
-            .finally(Expr::val(false)),
-            Alias::new("product_has_bookmark"),
+        //
+        // bookmark and CMR summary: not exported
+        //
+        .conditions(
+            export,
+            |q| {
+                q.expr_as(Expr::val(false), Alias::new("product_has_bookmark"));
+                q.expr_as(Expr::cust("NULL"), Alias::new("product_hs_cmr"));
+            },
+            |q| {
+                q.expr_as(
+                    Expr::case(
+                        Expr::exists(
+                            Query::select()
+                                .expr(Expr::col((Bookmark::Table, Bookmark::BookmarkId)))
+                                .from(Bookmark::Table)
+                                .and_where(
+                                    Expr::col((Bookmark::Table, Bookmark::Product))
+                                        .equals((Product::Table, Product::ProductId)),
+                                )
+                                .and_where(
+                                    Expr::col((Bookmark::Table, Bookmark::Person)).eq(person_id),
+                                )
+                                .take(),
+                        ),
+                        Expr::val(true),
+                    )
+                    .finally(Expr::val(false)),
+                    Alias::new("product_has_bookmark"),
+                );
+                // All the CMR hazard statements of the product, whatever the
+                // filters.
+                q.expr_as(
+                    Expr::cust(
+                        r"(
+                        SELECT GROUP_CONCAT(DISTINCT hazard_statement.hazard_statement_cmr)
+                        FROM producthazardstatements
+                        JOIN hazard_statement ON hazard_statement.hazard_statement_id = producthazardstatements.producthazardstatements_hazard_statement_id
+                        WHERE producthazardstatements.producthazardstatements_product_id = product.product_id
+                        )",
+                    ),
+                    Alias::new("product_hs_cmr"),
+                );
+            },
         )
         .expr_as(
             Expr::col((Alias::new("unit_temperature"), Alias::new("unit_id"))),
@@ -1912,11 +1929,6 @@ pub fn get_products(
             Expr::col((Alias::new("unit_molecular_weight"), Alias::new("unit_type"))),
             Alias::new("unit_molecular_weight_unit_type"),
         )
-        .expr_as(
-            Expr::cust("GROUP_CONCAT(DISTINCT hazard_statement.hazard_statement_cmr)"),
-            Alias::new("product_hs_cmr"),
-        )
-        .group_by_col((Product::Table, Product::ProductId))
         .order_by_expr(
             Expr::cust_with_expr("? COLLATE NOCASE", Expr::col(order_by)),
             order,
@@ -1940,13 +1952,17 @@ pub fn get_products(
     debug!("select_sql: {}", select_sql.as_str());
     debug!("select_values: {select_values:?}");
 
-    // Perform count query.
-    let mut stmt = db_connection.prepare(count_sql.as_str())?;
-    let mut rows = stmt.query(&*count_values.as_params())?;
-    let count: usize = if let Some(row) = rows.next()? {
-        row.get_unwrap(0)
-    } else {
+    // Perform count query: the export does not need it.
+    let count: usize = if export {
         0
+    } else {
+        let mut stmt = db_connection.prepare(count_sql.as_str())?;
+        let mut rows = stmt.query(&*count_values.as_params())?;
+        if let Some(row) = rows.next()? {
+            row.get_unwrap(0)
+        } else {
+            0
+        }
     };
 
     // Perform select query.
@@ -1965,12 +1981,16 @@ pub fn get_products(
     populate_precautionary_statements(db_connection, &mut products)?;
     populate_supplier_refs(db_connection, &mut products)?;
     populate_tags(db_connection, &mut products)?;
-    populate_product_availability(db_connection, &mut products, person_id)?;
-    populate_product_sl(db_connection, &mut products, person_id)?;
 
-    populate_product_sc(db_connection, &mut products, person_id, false, false)?;
-    populate_product_sc(db_connection, &mut products, person_id, true, false)?;
-    populate_product_sc(db_connection, &mut products, person_id, false, true)?;
+    // The availability, barcodes and storage counts: not exported.
+    if !export {
+        populate_product_availability(db_connection, &mut products, person_id)?;
+        populate_product_sl(db_connection, &mut products, person_id)?;
+
+        populate_product_sc(db_connection, &mut products, person_id, false, false)?;
+        populate_product_sc(db_connection, &mut products, person_id, true, false)?;
+        populate_product_sc(db_connection, &mut products, person_id, false, true)?;
+    }
 
     debug!("products: {products:#?}");
 

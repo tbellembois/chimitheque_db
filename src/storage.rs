@@ -38,7 +38,6 @@ use crate::{
     hazardstatement::HazardStatement,
     name::Name,
     person::Person,
-    precautionarystatement::PrecautionaryStatement,
     producer::Producer,
     producerref::ProducerRef,
     product::Product,
@@ -51,8 +50,6 @@ use crate::{
     signalword::SignalWord,
     storelocation::{StoreLocation, get_store_locations},
     supplier::Supplier,
-    symbol::Symbol,
-    tag::Tag,
     unit::Unit,
 };
 
@@ -335,7 +332,7 @@ pub fn export_storages(
     debug!("filter:{filter:?}");
     debug!("person_id:{person_id:?}");
 
-    let (storages, _) = get_storages(db_connection, filter, person_id)?;
+    let (storages, _) = query_storages(db_connection, filter, person_id, true)?;
 
     let vec: Vec<u8> = vec![];
     let buffer = BufWriter::new(vec);
@@ -439,8 +436,21 @@ pub fn get_storages(
     filter: RequestFilter,
     person_id: u64,
 ) -> Result<(Vec<StorageStruct>, usize), Box<dyn std::error::Error + Send + Sync>> {
+    query_storages(db_connection, filter, person_id, false)
+}
+
+/// The storages of `get_storages`. For the export, the fields it does not
+/// write (the QR code image and the history count) are not fetched, nor the
+/// count: 0 is returned instead.
+fn query_storages(
+    db_connection: &Connection,
+    filter: RequestFilter,
+    person_id: u64,
+    export: bool,
+) -> Result<(Vec<StorageStruct>, usize), Box<dyn std::error::Error + Send + Sync>> {
     debug!("filter:{filter:?}");
     debug!("person_id:{person_id:?}");
+    debug!("export:{export:?}");
 
     // Can the person read the restricted products?
     let has_rproducts_permission =
@@ -610,86 +620,6 @@ pub fn get_storages(
                 .equals((Producer::Table, Producer::ProducerId)),
         )
         //
-        // hazard statements
-        //
-        .join(
-            JoinType::LeftJoin,
-            Producthazardstatements::Table,
-            Expr::col((
-                Producthazardstatements::Table,
-                Producthazardstatements::ProducthazardstatementsProductId,
-            ))
-            .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            JoinType::LeftJoin,
-            HazardStatement::Table,
-            Expr::col((HazardStatement::Table, HazardStatement::HazardStatementId)).equals((
-                Producthazardstatements::Table,
-                Producthazardstatements::ProducthazardstatementsHazardStatementId,
-            )),
-        )
-        //
-        // precautionary statements
-        //
-        .join(
-            JoinType::LeftJoin,
-            Productprecautionarystatements::Table,
-            Expr::col((
-                Productprecautionarystatements::Table,
-                Productprecautionarystatements::ProductprecautionarystatementsProductId,
-            ))
-            .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            JoinType::LeftJoin,
-            PrecautionaryStatement::Table,
-            Expr::col((PrecautionaryStatement::Table, PrecautionaryStatement::PrecautionaryStatementId)).equals((
-                Productprecautionarystatements::Table,
-                Productprecautionarystatements::ProductprecautionarystatementsPrecautionaryStatementId,
-            )),
-        )
-        //
-        // symbols
-        //
-        .join(
-            JoinType::LeftJoin,
-            Productsymbols::Table,
-            Expr::col((
-                Productsymbols::Table,
-                Productsymbols::ProductsymbolsProductId,
-            ))
-            .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            JoinType::LeftJoin,
-            Symbol::Table,
-            Expr::col((Symbol::Table, Symbol::SymbolId)).equals((
-                Productsymbols::Table,
-                Productsymbols::ProductsymbolsSymbolId,
-            )),
-        )
-        //
-        // tags
-        //
-        .join(
-            JoinType::LeftJoin,
-            Producttags::Table,
-            Expr::col((
-                Producttags::Table,
-                Producttags::ProducttagsProductId,
-            ))
-            .equals((Product::Table, Product::ProductId)),
-        )
-        .join(
-            JoinType::LeftJoin,
-            Tag::Table,
-            Expr::col((Tag::Table, Tag::TagId)).equals((
-                Producttags::Table,
-                Producttags::ProducttagsTagId,
-            )),
-        )
-        //
         // supplier
         //
         .join(
@@ -721,17 +651,6 @@ pub fn get_storages(
             Expr::col((Storage::Table, Storage::UnitConcentration))
                 .equals((Alias::new("unit_concentration"), Unit::UnitId)),
         )
-        //
-        // bookmarks
-        //
-        .join(
-            JoinType::LeftJoin,
-            Bookmark::Table,
-            Expr::col((Bookmark::Table, Bookmark::Product)).equals((
-                Product::Table,
-                Product::ProductId,
-            )).and(Expr::col((Bookmark::Table, Bookmark::Person)).eq(person_id)
-        ))
         //
         // borrowing, borrower
         //
@@ -901,27 +820,56 @@ pub fn get_storages(
         .conditions(
             filter.is_cmr,
             |q| {
-                q.and_where(Expr::col(CasNumber::CasNumberCmr).is_not_null())
-                    .and_where(Expr::col(HazardStatement::HazardStatementCmr).is_not_null());
+                // A CMR CAS number, or a CMR hazard statement.
+                //
+                // Here and in the link filters below, `product_id IN (SELECT ...)`,
+                // not `EXISTS`: SQLite 3.51.1 (bundled by rusqlite) returns a row once
+                // per matching link with `EXISTS (... AND item IN (...))`.
+                q.cond_where(any![
+                    Expr::col((CasNumber::Table, CasNumber::CasNumberCmr)).is_not_null(),
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((
+                                Producthazardstatements::Table,
+                                Producthazardstatements::ProducthazardstatementsProductId,
+                            ))
+                            .from(Producthazardstatements::Table)
+                            .join(
+                                JoinType::Join,
+                                HazardStatement::Table,
+                                Expr::col((HazardStatement::Table, HazardStatement::HazardStatementId))
+                                    .equals((
+                                        Producthazardstatements::Table,
+                                        Producthazardstatements::ProducthazardstatementsHazardStatementId,
+                                    )),
+                            )
+                            .and_where(
+                                Expr::col((HazardStatement::Table, HazardStatement::HazardStatementCmr))
+                                    .is_not_null(),
+                            )
+                            .take(),
+                    ),
+                ]);
             },
             |_| {},
         )
         .conditions(
             filter.name.is_some(),
             |q| {
-                q.join(
-                    // synonyms
-                    JoinType::LeftJoin,
-                    Productsynonyms::Table,
-                    Expr::col((Productsynonyms::Table, Productsynonyms::ProductsynonymsProductId))
-                    .equals((Product::Table, Product::ProductId)),
-                );
-                q.cond_where(
-                  any![
-                      Expr::col(Product::Name).eq(filter.name.unwrap()),
-                      Expr::col(Productsynonyms::ProductsynonymsNameId).eq(filter.name.unwrap()),
-                  ]
-                );
+                // By name, or by synonym.
+                q.cond_where(any![
+                    Expr::col((Product::Table, Product::Name)).eq(filter.name.unwrap()),
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Productsynonyms::Table, Productsynonyms::ProductsynonymsProductId))
+                            .from(Productsynonyms::Table)
+                            .and_where(
+                                Expr::col((Productsynonyms::Table, Productsynonyms::ProductsynonymsNameId))
+                                    .eq(filter.name.unwrap()),
+                            )
+                            .take(),
+                    ),
+                ]);
             },
             |_| {},
         )
@@ -1015,8 +963,7 @@ pub fn get_storages(
         .conditions(
             filter.bookmark,
             |q| {
-                // The storages of the products the person bookmarked. EXISTS,
-                // not a join: the bookmarks are already joined, to show them.
+                // The storages of the products the person bookmarked.
                 q.and_where(Expr::exists(
                     Query::select()
                         .expr(Expr::val(1))
@@ -1034,7 +981,14 @@ pub fn get_storages(
             filter.tags.is_some(),
             |q| {
                 q.and_where(
-                    Expr::col(Producttags::ProducttagsTagId).is_in(filter.tags.unwrap()));
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Producttags::Table, Producttags::ProducttagsProductId))
+                            .from(Producttags::Table)
+                            .and_where(Expr::col((Producttags::Table, Producttags::ProducttagsTagId)).is_in(filter.tags.unwrap()))
+                            .take(),
+                    ),
+                );
             },
             |_| {},
         )
@@ -1042,7 +996,14 @@ pub fn get_storages(
             filter.symbols.is_some(),
             |q| {
                 q.and_where(
-                    Expr::col(Productsymbols::ProductsymbolsSymbolId).is_in(filter.symbols.unwrap()));
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Productsymbols::Table, Productsymbols::ProductsymbolsProductId))
+                            .from(Productsymbols::Table)
+                            .and_where(Expr::col((Productsymbols::Table, Productsymbols::ProductsymbolsSymbolId)).is_in(filter.symbols.unwrap()))
+                            .take(),
+                    ),
+                );
             },
             |_| {},
         )
@@ -1050,7 +1011,14 @@ pub fn get_storages(
             filter.hazard_statements.is_some(),
             |q| {
                 q.and_where(
-                    Expr::col(Producthazardstatements::ProducthazardstatementsHazardStatementId).is_in(filter.hazard_statements.unwrap()));
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Producthazardstatements::Table, Producthazardstatements::ProducthazardstatementsProductId))
+                            .from(Producthazardstatements::Table)
+                            .and_where(Expr::col((Producthazardstatements::Table, Producthazardstatements::ProducthazardstatementsHazardStatementId)).is_in(filter.hazard_statements.unwrap()))
+                            .take(),
+                    ),
+                );
             },
             |_| {},
         )
@@ -1058,7 +1026,14 @@ pub fn get_storages(
             filter.precautionary_statements.is_some(),
             |q| {
                 q.and_where(
-                    Expr::col(Productprecautionarystatements::ProductprecautionarystatementsPrecautionaryStatementId).is_in(filter.precautionary_statements.unwrap()));
+                    Expr::col((Product::Table, Product::ProductId)).in_subquery(
+                        Query::select()
+                            .column((Productprecautionarystatements::Table, Productprecautionarystatements::ProductprecautionarystatementsProductId))
+                            .from(Productprecautionarystatements::Table)
+                            .and_where(Expr::col((Productprecautionarystatements::Table, Productprecautionarystatements::ProductprecautionarystatementsPrecautionaryStatementId)).is_in(filter.precautionary_statements.unwrap()))
+                            .take(),
+                    ),
+                );
             },
             |_| {},
         )
@@ -1103,7 +1078,18 @@ pub fn get_storages(
         .expr(Expr::col((Storage::Table, Storage::StorageBatchNumber)))
         .expr(Expr::col((Storage::Table, Storage::StorageQuantity)))
         .expr(Expr::col((Storage::Table, Storage::StorageBarecode)))
-        .expr(Expr::col((Storage::Table, Storage::StorageQrcode)))
+        //
+        // QR code image: not exported
+        //
+        .conditions(
+            export,
+            |q| {
+                q.expr_as(Expr::cust("NULL"), Alias::new("storage_qrcode"));
+            },
+            |q| {
+                q.expr(Expr::col((Storage::Table, Storage::StorageQrcode)));
+            },
+        )
         .expr(Expr::col((Storage::Table, Storage::StorageToDestroy)))
         .expr(Expr::col((Storage::Table, Storage::StorageArchive)))
         .expr(Expr::col((Storage::Table, Storage::StorageConcentration)))
@@ -1165,7 +1151,6 @@ pub fn get_storages(
         )
         .expr(Expr::col((Borrowing::Table, Borrowing::BorrowingId)))
         .expr(Expr::col((Borrowing::Table, Borrowing::BorrowingComment)))
-        .group_by_col((Storage::Table, Storage::StorageId))
         .order_by_expr(
             Expr::cust_with_expr("? COLLATE NOCASE", Expr::col(order_by)),
             order,
@@ -1189,13 +1174,17 @@ pub fn get_storages(
     debug!("select_sql: {}", select_sql.as_str());
     debug!("select_values: {select_values:?}");
 
-    // Perform count query.
-    let mut stmt = db_connection.prepare(count_sql.as_str())?;
-    let mut rows = stmt.query(&*count_values.as_params())?;
-    let count: usize = if let Some(row) = rows.next()? {
-        row.get_unwrap(0)
-    } else {
+    // Perform count query: the export does not need it.
+    let count: usize = if export {
         0
+    } else {
+        let mut stmt = db_connection.prepare(count_sql.as_str())?;
+        let mut rows = stmt.query(&*count_values.as_params())?;
+        if let Some(row) = rows.next()? {
+            row.get_unwrap(0)
+        } else {
+            0
+        }
     };
 
     // Perform select query.
@@ -1207,7 +1196,10 @@ pub fn get_storages(
         storages.push(storage.0);
     }
 
-    populate_history_count(db_connection, &mut storages)?;
+    // The history count: not exported.
+    if !export {
+        populate_history_count(db_connection, &mut storages)?;
+    }
 
     debug!("storages: {storages:#?}");
 

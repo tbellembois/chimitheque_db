@@ -35,6 +35,9 @@
 -- storage), 4 Acetone (restricted), 5 Bovine serum albumin (bio), 6 Pipette
 -- tips (consumable, no storage).
 --
+-- CMR, with made-up classifications: the CAS number of Sodium chloride (C2),
+-- and the hazard statement H350 (C1A), of Acetone.
+--
 -- Storages:
 --   1 Water    1 L    Shelf (Chemistry)      borrowed by chemistry.user
 --   2 Ethanol  500 mL Shelf (Chemistry)      updated once: history row 4
@@ -43,6 +46,8 @@
 --   5 Acetone  1 L    Cabinet [CA] (Chemistry)
 --   6 BSA      5 g    Cabinet [CB] (Biology)
 --   7 Ethanol  1 L    Cabinet [CB] (Biology)
+--
+-- Storage 2 has a (fake) QR code image, the others none.
 
 -- Entities.
 INSERT INTO entity (entity_id, entity_name, entity_description) VALUES
@@ -89,8 +94,10 @@ INSERT INTO store_location (store_location_id, store_location_name, store_locati
 INSERT INTO name (name_id, name_label) VALUES
     (1, 'WATER'), (2, 'ETHANOL'), (3, 'SODIUM CHLORIDE'), (4, 'ACETONE'),
     (5, 'BOVINE SERUM ALBUMIN'), (6, 'PIPETTE TIPS'), (7, 'ETHYL ALCOHOL');
-INSERT INTO cas_number (cas_number_label) VALUES
-    ('7732-18-5'), ('64-17-5'), ('7647-14-5'), ('67-64-1');
+INSERT INTO cas_number (cas_number_label, cas_number_cmr) VALUES
+    ('7732-18-5', NULL), ('64-17-5', NULL), ('7647-14-5', 'C2'), ('67-64-1', NULL);
+-- The base data has no CMR hazard statement.
+UPDATE hazard_statement SET hazard_statement_cmr = 'C1A' WHERE hazard_statement_reference = 'H350';
 INSERT INTO ce_number (ce_number_id, ce_number_label) VALUES
     (1, '231-791-2'), (2, '200-578-6');
 INSERT INTO empirical_formula (empirical_formula_id, empirical_formula_label) VALUES
@@ -146,7 +153,8 @@ INSERT INTO productsymbols (productsymbols_product_id, productsymbols_symbol_id)
 INSERT INTO producthazardstatements (producthazardstatements_product_id, producthazardstatements_hazard_statement_id) VALUES
     (2, (SELECT hazard_statement_id FROM hazard_statement WHERE hazard_statement_reference = 'H225')),
     (2, (SELECT hazard_statement_id FROM hazard_statement WHERE hazard_statement_reference = 'H319')),
-    (4, (SELECT hazard_statement_id FROM hazard_statement WHERE hazard_statement_reference = 'H225'));
+    (4, (SELECT hazard_statement_id FROM hazard_statement WHERE hazard_statement_reference = 'H225')),
+    (4, (SELECT hazard_statement_id FROM hazard_statement WHERE hazard_statement_reference = 'H350'));
 INSERT INTO productprecautionarystatements (productprecautionarystatements_product_id, productprecautionarystatements_precautionary_statement_id) VALUES
     (2, (SELECT precautionary_statement_id FROM precautionary_statement WHERE precautionary_statement_reference = 'P210'));
 INSERT INTO productclassesofcompounds (productclassesofcompounds_product_id, productclassesofcompounds_class_of_compound_id) VALUES
@@ -166,6 +174,7 @@ INSERT INTO storage (storage_id, storage_creation_date, storage_modification_dat
     (5, 1705276800, 1705276800, 1705276800, 1, (SELECT unit_id FROM unit WHERE unit_label = 'L'), 'CA4.1', 'B-004', 0, 2, 4, 2, NULL, NULL),
     (6, 1705276800, 1705276800, 1705276800, 5, (SELECT unit_id FROM unit WHERE unit_label = 'g'), 'CB5.1', 'B-005', 0, 5, 5, 6, NULL, NULL),
     (7, 1705276800, 1705276800, 1705276800, 1, (SELECT unit_id FROM unit WHERE unit_label = 'L'), 'CB2.1', 'B-006', 0, 4, 2, 6, NULL, NULL);
+UPDATE storage SET storage_qrcode = X'89504E47' WHERE storage_id = 2;
 
 -- Storage 1 lent by chemistry.manager to chemistry.user.
 INSERT INTO borrowing (borrowing_id, borrowing_comment, person, borrower, storage) VALUES

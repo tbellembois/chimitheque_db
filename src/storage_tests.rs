@@ -24,6 +24,128 @@ mod tests {
         ids
     }
 
+    // The id of a base data row by its label.
+    fn id_of(db: &Connection, table: &str, column: &str, label: &str) -> u64 {
+        db.query_row(
+            &format!("SELECT {table}_id FROM {table} WHERE {column} = ?1"),
+            [label],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn test_get_storages_with_product_filters() {
+        let db = crate::test_utils::init_test_with_fixture();
+        let h225 = id_of(
+            &db,
+            "hazard_statement",
+            "hazard_statement_reference",
+            "H225",
+        );
+        let h319 = id_of(
+            &db,
+            "hazard_statement",
+            "hazard_statement_reference",
+            "H319",
+        );
+        let p210 = id_of(
+            &db,
+            "precautionary_statement",
+            "precautionary_statement_reference",
+            "P210",
+        );
+        let ghs02 = id_of(&db, "symbol", "symbol_label", "GHS02");
+        let ghs07 = id_of(&db, "symbol", "symbol_label", "GHS07");
+        let solvent = id_of(&db, "tag", "tag_label", "Solvent");
+
+        // The current storages of Ethanol (2, 3 and 7) and Acetone (5). The
+        // products linked to several of the items: their storages returned
+        // once.
+        for (filter, expected) in [
+            (
+                RequestFilter {
+                    hazard_statements: Some(vec![h225, h319]),
+                    ..Default::default()
+                },
+                vec![2, 3, 5, 7],
+            ),
+            (
+                RequestFilter {
+                    hazard_statements: Some(vec![h319]),
+                    ..Default::default()
+                },
+                vec![2, 3, 7],
+            ),
+            (
+                RequestFilter {
+                    precautionary_statements: Some(vec![p210]),
+                    ..Default::default()
+                },
+                vec![2, 3, 7],
+            ),
+            (
+                RequestFilter {
+                    symbols: Some(vec![ghs02, ghs07]),
+                    ..Default::default()
+                },
+                vec![2, 3, 5, 7],
+            ),
+            (
+                RequestFilter {
+                    tags: Some(vec![solvent]),
+                    ..Default::default()
+                },
+                vec![2, 3, 7],
+            ),
+            // By name, or by synonym: ETHYL ALCOHOL (7) is a synonym of
+            // Ethanol.
+            (
+                RequestFilter {
+                    name: Some(7),
+                    ..Default::default()
+                },
+                vec![2, 3, 7],
+            ),
+            // Sodium chloride (CMR CAS number) has no storage, Acetone has a
+            // CMR hazard statement.
+            (
+                RequestFilter {
+                    is_cmr: true,
+                    ..Default::default()
+                },
+                vec![5],
+            ),
+        ] {
+            assert_eq!(storage_ids(&db, filter.clone(), 1), expected, "{filter:?}");
+        }
+    }
+
+    #[test]
+    fn test_query_storages_for_the_export() {
+        let db = crate::test_utils::init_test_with_fixture();
+        let filter = RequestFilter {
+            id: Some(2),
+            ..Default::default()
+        };
+
+        // Storage 2 has a QR code image and a history row: neither the image,
+        // nor the history count, nor the count is fetched for the export.
+        let (mut storages, count) = query_storages(&db, filter.clone(), 1, true).unwrap();
+        assert_eq!(count, 0);
+        let storage = storages.remove(0);
+        assert_eq!(storage.storage_qrcode, None);
+        assert_eq!(storage.storage_hc, 0);
+        assert_eq!(storage.storage_barecode, Some("CA2.1".to_string()));
+
+        // Not for the export.
+        let (mut storages, count) = query_storages(&db, filter, 1, false).unwrap();
+        assert_eq!(count, 1);
+        let storage = storages.remove(0);
+        assert_eq!(storage.storage_qrcode, Some(vec![0x89, 0x50, 0x4E, 0x47]));
+        assert_eq!(storage.storage_hc, 1);
+    }
+
     #[test]
     fn test_get_storages_borrowing_and_bookmark_filters() {
         let db = crate::test_utils::init_test_with_fixture();

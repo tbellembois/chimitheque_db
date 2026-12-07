@@ -387,9 +387,107 @@ mod tests {
                 },
                 vec![2],
             ),
+            // Products linked to several of the items: returned once.
+            (
+                RequestFilter {
+                    symbols: Some(vec![ghs02, ghs07]),
+                    ..Default::default()
+                },
+                vec![2, 4],
+            ),
+            (
+                RequestFilter {
+                    hazard_statements: Some(vec![h225, h319]),
+                    ..Default::default()
+                },
+                vec![2, 4],
+            ),
+            // Several filters: all of them match.
+            (
+                RequestFilter {
+                    symbols: Some(vec![ghs02]),
+                    tags: Some(vec![solvent]),
+                    ..Default::default()
+                },
+                vec![2],
+            ),
         ] {
             assert_eq!(product_ids(&db, filter.clone(), 1), expected, "{filter:?}");
         }
+    }
+
+    #[test]
+    fn test_get_products_with_cmr_filter() {
+        let db = crate::test_utils::init_test_with_fixture();
+        let filter = RequestFilter {
+            is_cmr: true,
+            ..Default::default()
+        };
+
+        // Sodium chloride (3) by its CAS number, Acetone (4) by its hazard
+        // statement H350.
+        assert_eq!(product_ids(&db, filter, 1), [3, 4]);
+    }
+
+    #[test]
+    fn test_get_products_hs_cmr() {
+        let db = crate::test_utils::init_test_with_fixture();
+        let h225 = id_of(
+            &db,
+            "hazard_statement",
+            "hazard_statement_reference",
+            "H225",
+        );
+
+        // Acetone: H225, and H350 (C1A). Ethanol: no CMR hazard statement.
+        assert_eq!(get_product(&db, 4).product_hs_cmr, Some("C1A".to_string()));
+        assert_eq!(get_product(&db, ETHANOL).product_hs_cmr, None);
+
+        // Filtered on H225, Acetone keeps its CMR summary.
+        let filter = RequestFilter {
+            id: Some(4),
+            hazard_statements: Some(vec![h225]),
+            ..Default::default()
+        };
+        let product = get_products(&db, filter, 1).unwrap().0.remove(0);
+        assert_eq!(product.product_hs_cmr, Some("C1A".to_string()));
+    }
+
+    #[test]
+    fn test_query_products_for_the_export() {
+        let db = crate::test_utils::init_test_with_fixture();
+        let filter = RequestFilter {
+            id: Some(ETHANOL),
+            ..Default::default()
+        };
+
+        // chemistry.user bookmarked Ethanol, and reads its Chemistry storages:
+        // none of the fields that are not exported is fetched, nor the count.
+        let (mut products, count) =
+            query_products(&db, filter.clone(), CHEMISTRY_USER, true).unwrap();
+        assert_eq!(count, 0);
+        let product = products.remove(0);
+        assert!(!product.product_has_bookmark);
+        assert_eq!(product.product_hs_cmr, None);
+        assert_eq!(product.product_sc, None);
+        assert_eq!(product.product_asc, None);
+        assert_eq!(product.product_tsc, None);
+        assert_eq!(product.product_sl, None);
+        assert!(product.product_availability.is_none());
+        // The exported links are.
+        assert_eq!(
+            sorted_labels(&product.symbols.unwrap(), |item| &item.symbol_label),
+            ["GHS02", "GHS07"]
+        );
+
+        // Not for the export.
+        let (mut products, count) = query_products(&db, filter, CHEMISTRY_USER, false).unwrap();
+        assert_eq!(count, 1);
+        let product = products.remove(0);
+        assert!(product.product_has_bookmark);
+        assert_eq!(product.product_sc, Some(1));
+        assert!(product.product_sl.is_some());
+        assert!(product.product_availability.is_some());
     }
 
     #[test]

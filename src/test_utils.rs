@@ -133,7 +133,7 @@ mod tests {
             (
                 "producthazardstatements",
                 "producthazardstatements_hazard_statement_id",
-                3,
+                4,
             ),
             (
                 "productprecautionarystatements",
