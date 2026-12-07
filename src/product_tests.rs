@@ -230,6 +230,19 @@ mod tests {
     }
 
     #[test]
+    fn test_export_products_with_a_huge_limit() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // The limit gochimitheque-wasm sends to export everything.
+        let filter = RequestFilter {
+            limit: Some(999_999_999_999_999_999),
+            ..Default::default()
+        };
+        let csv = export_products(&db, filter, ADMIN).unwrap();
+        assert_eq!(csv.lines().count(), 6 + 1);
+    }
+
+    #[test]
     fn test_export_products_permissions() {
         let db = crate::test_utils::init_test_with_fixture();
 

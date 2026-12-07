@@ -139,7 +139,7 @@ pub fn get_many<Var: Searchable + Debug + Default + Serialize>(
     })?;
 
     // Build select result.
-    let mut items = Vec::with_capacity(filter.limit.unwrap_or(100));
+    let mut items = Vec::with_capacity(filter.limit.unwrap_or(100).min(1000));
 
     for mayerr_item in rows {
         let item = mayerr_item?;

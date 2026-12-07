@@ -203,6 +203,20 @@ mod tests {
     }
 
     #[test]
+    fn test_export_storages_with_a_huge_limit() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // The limit gochimitheque-wasm sends to export everything: the
+        // current storages 1-3 and 5-7.
+        let filter = RequestFilter {
+            limit: Some(999_999_999_999_999_999),
+            ..Default::default()
+        };
+        let csv = export_storages(&db, filter, ADMIN).unwrap();
+        assert_eq!(csv.lines().count(), 6 + 1);
+    }
+
+    #[test]
     fn test_export_storages_permissions() {
         let db = crate::test_utils::init_test_with_fixture();
 

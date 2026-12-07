@@ -217,7 +217,7 @@ pub fn get_units(
 
     // Perform select query.
     let mut stmt = db_connection.prepare(select_sql.as_str())?;
-    let mut units = Vec::with_capacity(filter.limit.unwrap_or(100));
+    let mut units = Vec::with_capacity(filter.limit.unwrap_or(100).min(1000));
     let mut rows = stmt.query(&*select_values.as_params())?;
     while let Some(row) = rows.next()? {
         let unit = UnitWrapper::try_from(row)?;

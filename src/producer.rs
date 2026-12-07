@@ -103,7 +103,7 @@ pub fn get_producers(
     })?;
 
     // Build result.
-    let mut producers = Vec::with_capacity(filter.limit.unwrap_or(100));
+    let mut producers = Vec::with_capacity(filter.limit.unwrap_or(100).min(1000));
     for maybe_producer in rows {
         let mut producer = maybe_producer?;
 

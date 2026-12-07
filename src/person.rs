@@ -404,7 +404,7 @@ pub fn get_people(
     })?;
 
     // Build select result
-    let mut people = Vec::with_capacity(filter.limit.unwrap_or(100));
+    let mut people = Vec::with_capacity(filter.limit.unwrap_or(100).min(1000));
     for maybe_person in rows {
         let person = maybe_person?;
         people.push(person.0);

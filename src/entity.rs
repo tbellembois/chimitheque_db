@@ -307,7 +307,7 @@ pub fn get_entities(
     })?;
 
     // Build select result.
-    let mut entities = Vec::with_capacity(filter.limit.unwrap_or(100));
+    let mut entities = Vec::with_capacity(filter.limit.unwrap_or(100).min(1000));
     for maybe_entity in rows {
         let entity = maybe_entity?;
         entities.push(entity.0);

@@ -104,7 +104,7 @@ pub fn get_suppliers(
     })?;
 
     // Build result.
-    let mut suppliers = Vec::with_capacity(filter.limit.unwrap_or(100));
+    let mut suppliers = Vec::with_capacity(filter.limit.unwrap_or(100).min(1000));
     for maybe_supplier in rows {
         let mut supplier = maybe_supplier?;
 

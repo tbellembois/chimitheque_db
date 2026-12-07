@@ -1967,7 +1967,7 @@ fn query_products(
 
     // Perform select query.
     let mut stmt = db_connection.prepare(select_sql.as_str())?;
-    let mut products = Vec::with_capacity(filter.limit.unwrap_or(100));
+    let mut products = Vec::with_capacity(filter.limit.unwrap_or(100).min(1000));
     let mut rows = stmt.query(&*select_values.as_params())?;
     while let Some(row) = rows.next()? {
         let product = ProductWrapper::try_from(row)?;
