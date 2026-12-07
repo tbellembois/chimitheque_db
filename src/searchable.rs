@@ -109,6 +109,10 @@ pub fn get_many<Var: Searchable + Debug + Default + Serialize>(
     }
 
     if let Some(offset) = filter.offset {
+        // SQLite has no OFFSET without LIMIT: no limit is -1.
+        if filter.limit.is_none() {
+            write!(&mut select_query, " LIMIT -1").unwrap();
+        }
         write!(&mut select_query, " OFFSET {offset}").unwrap();
     }
 
@@ -336,6 +340,15 @@ pub mod tests {
         assert_eq!(count, total_count);
         assert_eq!(searchables.len(), 5);
 
+        info!("- testing offset without limit for {table_name}");
+        let request_filter = RequestFilter {
+            offset: Some(1),
+            ..Default::default()
+        };
+        let (searchables, count) = get_many(searchable, &db_connection, &request_filter).unwrap();
+        assert_eq!(count, total_count);
+        assert_eq!(searchables.len(), 4);
+
         info!("- testing create for {table_name}");
 
         let last_insert_id =
@@ -350,7 +363,8 @@ pub mod tests {
         let reused_id =
             create_update(searchable, None, &db_connection, fake_searchables[0]).unwrap();
         assert_eq!(reused_id, existing_id);
-        let (_, count_after) = get_many(searchable, &db_connection, &request_filter).unwrap();
+        let (_, count_after) =
+            get_many(searchable, &db_connection, &RequestFilter::default()).unwrap();
         assert_eq!(count_after, total_count + 1);
     }
 }

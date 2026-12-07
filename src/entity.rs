@@ -282,6 +282,10 @@ pub fn get_entities(
         .conditions(
             filter.offset.is_some(),
             |q| {
+                // SQLite has no OFFSET without LIMIT: no limit is the largest.
+                if filter.limit.is_none() {
+                    q.limit(i64::MAX as u64);
+                }
                 q.offset(filter.offset.unwrap() as u64);
             },
             |_| {},

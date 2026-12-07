@@ -203,6 +203,29 @@ mod tests {
     }
 
     #[test]
+    fn test_get_storages_with_an_offset_and_no_limit() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // What gochimitheque-wasm sends to export everything: offset 0, no
+        // limit.
+        let filter = RequestFilter {
+            offset: Some(0),
+            ..Default::default()
+        };
+        let csv = export_storages(&db, filter, ADMIN).unwrap();
+        assert_eq!(csv.lines().count(), 6 + 1);
+
+        // All but the first.
+        let filter = RequestFilter {
+            offset: Some(1),
+            ..Default::default()
+        };
+        let (rows, count) = get_storages(&db, filter, ADMIN).unwrap();
+        assert_eq!(count, 6);
+        assert_eq!(rows.len(), 6 - 1);
+    }
+
+    #[test]
     fn test_export_storages_with_a_huge_limit() {
         let db = crate::test_utils::init_test_with_fixture();
 
