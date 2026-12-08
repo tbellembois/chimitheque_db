@@ -961,8 +961,8 @@ mod tests {
 
     /// Data of the previous version, on top of its base data (person 1, the
     /// admin, manager and member of the sample entity 1):
-    /// - 2 manager of entity 2, 3 to 5 and 7 members, 6 with no entity, 8 with
-    ///   the email of 3 in another case;
+    /// - 2 manager of entity 2 and member of entity 3, 3 to 5 and 7 members, 6
+    ///   with no entity, 8 with the email of 3 in another case;
     /// - permissions of each kind, on an entity or on all of them (-1);
     /// - a unit added by hand (mmol), and one with no type (weird);
     /// - products with temperatures, a producer reference or a number per
@@ -973,7 +973,7 @@ mod tests {
             (2, 'manager@x', 'p', 'k'), (3, 'user@x', 'p', 'k'), (4, 'reader@x', 'p', 'k'),
             (5, 'editor@x', 'p', 'k'), (6, 'orphan@x', 'p', 'k'), (7, 'multi@x', 'p', 'k'),
             (8, 'User@X', 'p', 'k');
-        INSERT INTO personentities VALUES (2, 2), (3, 2), (4, 2), (4, 3), (5, 2), (7, 2), (7, 3);
+        INSERT INTO personentities VALUES (2, 2), (2, 3), (3, 2), (4, 2), (4, 3), (5, 2), (7, 2), (7, 3);
         INSERT INTO entitypeople VALUES (2, 2);
         INSERT INTO permission (person, permission_perm_name, permission_item_name, permission_entity_id) VALUES
             (2, 'all', 'all', 2), (2, 'w', 'storages', 3), (2, 'r', 'products', -1),
@@ -1043,14 +1043,17 @@ mod tests {
         // Admins: all on all the entities.
         assert_eq!(rows("SELECT admin_person_id || '' FROM admin"), ["1"]);
 
-        // The permissions of the regular people, on their entities: none for
-        // the admin, the manager and the person with no entity.
+        // The permissions of the members, on their entities: none for the
+        // admin and the person with no entity; the manager only on the
+        // storages of the entity they do not manage.
         assert_eq!(
             rows(
                 "SELECT person || ' ' || permission_name || ' ' || permission_item || ' ' || IFNULL(permission_entity, '-')
                  FROM permission ORDER BY 1"
             ),
             [
+                // Not all on entity 2, they manage, nor on the products.
+                "2 w storages 3",
                 // w over r; not on entity 3, of which 3 is not a member.
                 "3 w storages 2",
                 // On all the entities: on each of their entities.
@@ -1120,7 +1123,7 @@ mod tests {
         );
 
         // The memberships and managers are kept; the emails are lowercased.
-        assert_eq!(rows("SELECT COUNT(*) || '' FROM personentities"), ["8"]);
+        assert_eq!(rows("SELECT COUNT(*) || '' FROM personentities"), ["9"]);
         assert_eq!(
             rows("SELECT entitypeople_person_id || '' FROM entitypeople ORDER BY 1"),
             ["1", "2"]

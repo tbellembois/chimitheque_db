@@ -178,12 +178,20 @@ mod tests {
             ),
             1
         );
-        // chemistry.user manages it: a manager has no permission, their
-        // former ones are deleted.
+        // chemistry.user manages it: they keep their storages permission on
+        // Chemistry, the entity they do not manage.
         assert_eq!(manager_ids(&db, 5), [3]);
         assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM permission WHERE person = 3
+                 AND permission_name = 'w' AND permission_item = 'storages' AND permission_entity = 1"
+            ),
+            1
+        );
+        assert_eq!(
             count(&db, "SELECT COUNT(*) FROM permission WHERE person = 3"),
-            0
+            1
         );
     }
 
@@ -216,13 +224,22 @@ mod tests {
         tx.commit().unwrap();
 
         assert_eq!(manager_ids(&db, 1), [3, 5]);
-        // The new managers have no permission any more.
+        // The new managers lose their permissions on the products and on
+        // Chemistry: biology.user keeps their storages permission on Biology.
         assert_eq!(
             count(
                 &db,
                 "SELECT COUNT(*) FROM permission WHERE person IN (3, 5)"
             ),
-            0
+            1
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM permission WHERE person = 5
+                 AND permission_item = 'storages' AND permission_entity = 2"
+            ),
+            1
         );
         // The former manager stays a member, with no permission.
         assert!(crate::person::is_person_member_of(&db, 2, 1).unwrap());

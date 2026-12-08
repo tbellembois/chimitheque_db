@@ -334,7 +334,8 @@ pub fn get_entities(
 ///    without its managers, e.g. renamed, keeps them. An empty list removes them.
 /// 3. Deletes all existing entity-people associations for the entity
 /// 4. Sets each manager of the `EntityStruct` with `set_person_manager()`, which also deletes
-///    their permissions: a manager's rights come from their role
+///    their permissions on the products and on the entity: a manager's rights there come from
+///    their role
 ///
 /// The function uses a database transaction to ensure all delete and insert operations
 /// succeed or fail together, maintaining data consistency.

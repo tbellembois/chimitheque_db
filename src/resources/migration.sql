@@ -530,8 +530,9 @@ SET unit_quantity = (SELECT new_id FROM unit_map WHERE old_id = storage.unit_qua
 
 DROP TABLE unit_map;
 
--- Permissions: admins and managers have none, their rights come from their
--- role; a person with no entity has no right. See PERMISSIONS.md.
+-- Permissions: admins have none, their rights come from their role; managers
+-- only on the storages of the entities they do not manage; a person with no
+-- entity has no right. See PERMISSIONS.md.
 
 -- Admins: all on all the items of all the entities.
 INSERT OR IGNORE INTO admin (admin_person_id)
@@ -544,24 +545,33 @@ SELECT DISTINCT personentities_person_id AS person FROM personentities
 WHERE personentities_person_id NOT IN (SELECT admin_person_id FROM admin)
 	AND personentities_person_id NOT IN (SELECT entitypeople_person_id FROM entitypeople);
 
--- Their storages permissions, on their entities only: a permission on all the
+-- The storages permissions of the members (managers included, admins aside),
+-- on their entities only, but the ones they manage: a permission on all the
 -- entities becomes one on each of their entities. One permission per entity,
 -- w first: w includes r.
+CREATE TEMP TABLE member_entity AS
+SELECT DISTINCT personentities_person_id AS person, personentities_entity_id AS entity
+FROM personentities
+WHERE personentities_person_id NOT IN (SELECT admin_person_id FROM admin)
+	AND NOT EXISTS (SELECT 1 FROM entitypeople
+		WHERE entitypeople_person_id = personentities_person_id
+			AND entitypeople_entity_id = personentities_entity_id);
+
 INSERT OR IGNORE INTO permission (person, permission_name, permission_item, permission_entity)
-SELECT DISTINCT o.person, 'w', 'storages', pe.personentities_entity_id
+SELECT DISTINCT o.person, 'w', 'storages', m.entity
 FROM old_permission o
-JOIN regular_person r ON r.person = o.person
-JOIN personentities pe ON pe.personentities_person_id = o.person
-	AND (o.entity IS NULL OR o.entity = pe.personentities_entity_id)
+JOIN member_entity m ON m.person = o.person
+	AND (o.entity IS NULL OR o.entity = m.entity)
 WHERE o.item IN ('storages', 'all') AND o.name IN ('w', 'all');
 
 INSERT OR IGNORE INTO permission (person, permission_name, permission_item, permission_entity)
-SELECT DISTINCT o.person, 'r', 'storages', pe.personentities_entity_id
+SELECT DISTINCT o.person, 'r', 'storages', m.entity
 FROM old_permission o
-JOIN regular_person r ON r.person = o.person
-JOIN personentities pe ON pe.personentities_person_id = o.person
-	AND (o.entity IS NULL OR o.entity = pe.personentities_entity_id)
+JOIN member_entity m ON m.person = o.person
+	AND (o.entity IS NULL OR o.entity = m.entity)
 WHERE o.item IN ('storages', 'all') AND o.name = 'r';
+
+DROP TABLE member_entity;
 
 -- Writing the products.
 INSERT OR IGNORE INTO permission (person, permission_name, permission_item, permission_entity)

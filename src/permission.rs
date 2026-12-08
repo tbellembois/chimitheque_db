@@ -73,8 +73,9 @@ impl TryFrom<&Row<'_>> for PermissionWrapper {
 //   rest from their `permission` rows: `r` or `w` on the `storages` of one of
 //   their entities, `w` on the `products`, `r` on the `rproducts`.
 //
-// A person with no entity, admins aside, has no right. Admins and managers have
-// no `permission` row.
+// A person with no entity, admins aside, has no right. Admins have no
+// `permission` row; managers only `storages` rows, on the entities they do not
+// manage.
 
 /// The admin row of the person, for `EXISTS`.
 fn admin_select(person_id: u64) -> SelectStatement {

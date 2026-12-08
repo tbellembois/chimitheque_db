@@ -590,7 +590,9 @@ pub fn unset_person_manager(
 }
 
 /// Makes the person a manager of the entity, and a member if not already. A
-/// manager's rights come from their role: their permissions are deleted.
+/// manager's rights on the products and on the entity come from their role:
+/// those permissions are deleted, the storages permissions on their other
+/// entities are kept.
 pub fn set_person_manager(
     db_transaction: &Transaction,
     person_id: u64,
@@ -646,8 +648,12 @@ pub fn set_person_manager(
 
     _ = db_transaction.execute(&sql_query, &*sql_values.as_params())?;
 
-    // A manager has no permission.
-    db_transaction.execute("DELETE FROM permission WHERE person = ?1", [person_id])?;
+    // A manager has no permission on the products, nor on their entity.
+    db_transaction.execute(
+        "DELETE FROM permission WHERE person = ?1
+         AND (permission_entity IS NULL OR permission_entity = ?2)",
+        [person_id, entity_id],
+    )?;
 
     Ok(())
 }

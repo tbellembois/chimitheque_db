@@ -265,6 +265,33 @@ mod tests {
         assert!(is_person_manager(&db, CHEMISTRY_USER, 1).unwrap());
         assert_eq!(count_permissions(&db, CHEMISTRY_USER), 0);
 
+        // chemistry.biology.reader becomes a manager of Biology: they keep
+        // their storages permission on Chemistry, they do not manage.
+        let tx = db.transaction().unwrap();
+        set_person_manager(&tx, CHEMISTRY_BIOLOGY_READER, 2).unwrap();
+        tx.commit().unwrap();
+        let (people, _) = get_people(
+            &db,
+            &RequestFilter {
+                id: Some(CHEMISTRY_BIOLOGY_READER),
+                ..Default::default()
+            },
+            ADMIN,
+        )
+        .unwrap();
+        let grants: Vec<(PermissionItem, Option<u64>)> = people[0]
+            .permissions
+            .iter()
+            .flatten()
+            .map(|permission| {
+                (
+                    permission.permission_item.clone(),
+                    permission.permission_entity,
+                )
+            })
+            .collect();
+        assert_eq!(grants, [(PermissionItem::Storages, Some(1))]);
+
         // new.user, with no entity, also becomes a member.
         let tx = db.transaction().unwrap();
         set_person_manager(&tx, NEW_USER, 2).unwrap();
