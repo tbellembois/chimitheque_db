@@ -134,22 +134,6 @@ pub fn get_store_locations(
             Expr::col((StoreLocation::Table, StoreLocation::StoreLocation))
                 .equals((Alias::new("parent"), Alias::new("store_location_id"))),
         )
-        // storages for nb_storage
-        .join(
-            JoinType::LeftJoin,
-            Storage::Table,
-            Expr::col((StoreLocation::Table, StoreLocation::StoreLocationId))
-                .equals((Storage::Table, Storage::StoreLocation))
-                .and(Expr::col((Storage::Table, Storage::Storage)).is_null()),
-        )
-        // store locations for nb_children
-        .join_as(
-            JoinType::LeftJoin,
-            StoreLocation::Table,
-            Alias::new("children"),
-            Expr::col((StoreLocation::Table, StoreLocation::StoreLocationId))
-                .equals((Alias::new("children"), Alias::new("store_location"))),
-        )
         // Apply permission subquery as a filter.
         .and_where(
             Expr::col((StoreLocation::Table, StoreLocation::StoreLocationId))
@@ -186,7 +170,7 @@ pub fn get_store_locations(
     // Create count query.
     let (count_sql, count_values) = expression
         .clone()
-        .expr(Expr::col((StoreLocation::Table, StoreLocation::StoreLocationId)).count_distinct())
+        .expr(Expr::col((StoreLocation::Table, StoreLocation::StoreLocationId)).count())
         .build_rusqlite(SqliteQueryBuilder);
 
     debug!("count_sql: {}", count_sql.clone().as_str());
@@ -239,15 +223,31 @@ pub fn get_store_locations(
             Expr::col((Alias::new("parent"), Alias::new("store_location_full_path"))),
             Alias::new("parent_store_location_full_path"),
         )
+        // The counts are subqueries: joining the storages and the children
+        // would multiply the rows of the store locations having both.
         .expr_as(
-            Expr::col(Storage::StorageId).count_distinct(),
+            Query::select()
+                .expr(Expr::col((Storage::Table, Storage::StorageId)).count())
+                .from(Storage::Table)
+                .and_where(
+                    Expr::col((Storage::Table, Storage::StoreLocation))
+                        .equals((StoreLocation::Table, StoreLocation::StoreLocationId)),
+                )
+                .and_where(Expr::col((Storage::Table, Storage::Storage)).is_null())
+                .take(),
             Alias::new("store_location_nb_storages"),
         )
         .expr_as(
-            Expr::col((Alias::new("children"), Alias::new("store_location_id"))).count_distinct(),
+            Query::select()
+                .expr(Expr::col((Alias::new("children"), Alias::new("store_location_id"))).count())
+                .from_as(StoreLocation::Table, Alias::new("children"))
+                .and_where(
+                    Expr::col((Alias::new("children"), Alias::new("store_location")))
+                        .equals((StoreLocation::Table, StoreLocation::StoreLocationId)),
+                )
+                .take(),
             Alias::new("store_location_nb_children"),
         )
-        .group_by_col((StoreLocation::Table, StoreLocation::StoreLocationId))
         // Apply sorting.
         .order_by_expr(
             Expr::cust_with_expr(

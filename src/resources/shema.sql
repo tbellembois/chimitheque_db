@@ -432,7 +432,16 @@ CREATE INDEX IF NOT EXISTS idx_storage ON storage (product);
 CREATE INDEX IF NOT EXISTS idx_storage_store_location ON storage (store_location);
 CREATE INDEX IF NOT EXISTS idx_storage_person ON storage (person);
 CREATE INDEX IF NOT EXISTS idx_storage_supplier ON storage (supplier);
-CREATE INDEX IF NOT EXISTS idx_storage_storage ON storage (storage);
+-- The history rows of a storage (storage = ?). Only the history rows are
+-- indexed: indexing the current storages too (storage IS NULL), SQLite may use
+-- this index for them instead of a more selective one, e.g. the product, and
+-- read all the current storages. The DROP replaces the former full index in
+-- the existing databases.
+DROP INDEX IF EXISTS idx_storage_storage;
+CREATE INDEX IF NOT EXISTS idx_storage_storage_history ON storage (storage) WHERE storage IS NOT NULL;
+-- The current storages of a store location (storage IS NULL), read from the
+-- index only.
+CREATE INDEX IF NOT EXISTS idx_storage_store_location_storage ON storage (store_location, storage);
 
 -- A new storage, or a storage moved, must be in a store location that can
 -- store: a store location that can not store any more keeps its storages. The
