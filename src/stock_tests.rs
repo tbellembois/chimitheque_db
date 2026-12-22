@@ -20,6 +20,7 @@ mod tests {
     const ML: u64 = 2;
     const G: u64 = 4;
     const KG: u64 = 5;
+    const ITEM: u64 = 25;
 
     // The fixture, with the given storages of sodium chloride on Shelf (3), as
     // (quantity, unit id, archived) tuples.
@@ -118,18 +119,34 @@ mod tests {
     }
 
     #[test]
-    fn test_compute_stock_without_unit_and_archived() {
+    fn test_compute_stock_without_quantity() {
+        // A number of items, and a storage without quantity nor unit: not
+        // counted.
+        let db = init_test_stock(&[(12.0, Some(ITEM), false)]);
+        db.execute(
+            "INSERT INTO storage (person, product, store_location) VALUES (3, ?1, 3)",
+            [SODIUM_CHLORIDE],
+        )
+        .unwrap();
+
+        assert_stock(
+            &stock_lines(&db, SODIUM_CHLORIDE, 1),
+            &[("Shelf", Some("item"), 12.0)],
+        );
+    }
+
+    #[test]
+    fn test_compute_stock_archived() {
         let db = init_test_stock(&[
-            (7.0, None, false),
             (2.0, Some(L), false),
             // Archived: not counted.
             (100.0, Some(L), true),
-            (100.0, None, true),
+            (100.0, Some(ML), true),
         ]);
 
         assert_stock(
             &stock_lines(&db, SODIUM_CHLORIDE, 1),
-            &[("Shelf", None, 7.0), ("Shelf", Some("L"), 2.0)],
+            &[("Shelf", Some("L"), 2.0)],
         );
     }
 

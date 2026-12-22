@@ -233,6 +233,10 @@ CREATE TABLE IF NOT EXISTS "product" (
 	"product_number_per_bag"	INTEGER CHECK ("product_number_per_bag" > 0),
 	-- Biological products and consumables need a producer reference.
 	CHECK ("product_type" = 'chem' OR "producer_ref" IS NOT NULL),
+	-- A value needs its unit.
+	CHECK ("product_molecular_weight" IS NULL OR "unit_molecular_weight" IS NOT NULL),
+	CHECK ("product_temperature" IS NULL OR "unit_temperature" IS NOT NULL),
+	CHECK ("product_concentration" IS NULL OR "unit_concentration" IS NOT NULL),
 	PRIMARY KEY("product_id"),
 	FOREIGN KEY("cas_number") REFERENCES "cas_number"("cas_number_id"),
 	FOREIGN KEY("category") REFERENCES "category"("category_id"),
@@ -292,6 +296,9 @@ CREATE TABLE IF NOT EXISTS "storage" (
 	CHECK ("storage_exit_date" >= "storage_entry_date"),
 	CHECK ("storage_expiration_date" >= "storage_entry_date"),
 	CHECK ("storage_opening_date" >= "storage_entry_date"),
+	-- A value needs its unit.
+	CHECK ("storage_quantity" IS NULL OR "unit_quantity" IS NOT NULL),
+	CHECK ("storage_concentration" IS NULL OR "unit_concentration" IS NOT NULL),
 	FOREIGN KEY("person") REFERENCES "person"("person_id") ON DELETE SET DEFAULT,
 	FOREIGN KEY("product") REFERENCES "product"("product_id"),
 	FOREIGN KEY("storage") REFERENCES "storage"("storage_id") ON DELETE CASCADE,

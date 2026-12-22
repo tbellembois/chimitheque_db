@@ -5,7 +5,7 @@ use chimitheque_types::{
 use log::debug;
 use rusqlite::{Connection, Row};
 use sea_query::{
-    Alias, CaseStatement, Expr, ExprTrait, Func, JoinType, Order, Query, SqliteQueryBuilder,
+    Alias, Expr, ExprTrait, Func, JoinType, Order, Query, SqliteQueryBuilder,
 };
 use sea_query_rusqlite::RusqliteBinder;
 use serde::Serialize;
@@ -45,7 +45,7 @@ impl From<&Row<'_>> for StockWrapper {
 /// one line per base unit, e.g. `1.5 L` for `1 L` and `500 mL`.
 ///
 /// The base unit of a unit is its parent, or itself without parent. Archived
-/// storages and history rows are not counted. A restricted product has no
+/// storages, storages without quantity and history rows are not counted. A restricted product has no
 /// stock for a person who can not read the restricted products.
 ///
 /// Sample request:
@@ -55,8 +55,8 @@ impl From<&Row<'_>> for StockWrapper {
 ///   parent_unit.unit_id, parent_unit.unit_label
 /// FROM storage
 /// JOIN store_location ON storage.store_location = store_location.store_location_id
-/// LEFT JOIN unit self_unit ON storage.unit_quantity = self_unit.unit_id
-/// LEFT JOIN unit parent_unit
+/// JOIN unit self_unit ON storage.unit_quantity = self_unit.unit_id
+/// JOIN unit parent_unit
 ///   ON parent_unit.unit_id = COALESCE(self_unit.unit, self_unit.unit_id)
 /// WHERE storage.product = 6144 AND entity IN (the entities whose storages the person can read)
 /// GROUP BY store_location_id, parent_unit.unit_id
@@ -98,15 +98,8 @@ pub fn compute_stock(
         )
         .expr_as(
             Func::sum(
-                CaseStatement::new()
-                    .case(
-                        Expr::col((Alias::new("self_unit"), Unit::UnitId)).is_null(),
-                        Expr::col(Storage::StorageQuantity),
-                    )
-                    .finally(
-                        Expr::col(Storage::StorageQuantity)
-                            .mul(Expr::col((Alias::new("self_unit"), Unit::UnitMultiplier))),
-                    ),
+                Expr::col(Storage::StorageQuantity)
+                    .mul(Expr::col((Alias::new("self_unit"), Unit::UnitMultiplier))),
             ),
             Alias::new("quantity"),
         )
@@ -117,8 +110,10 @@ pub fn compute_stock(
             Expr::col((StoreLocation::Table, StoreLocation::StoreLocationId))
                 .equals((Storage::Table, Storage::StoreLocation)),
         )
+        // A quantity has a unit: a storage without unit has no quantity, and
+        // is not counted.
         .join_as(
-            JoinType::LeftJoin,
+            JoinType::InnerJoin,
             Unit::Table,
             Alias::new("self_unit"),
             Expr::col((Alias::new("self_unit"), Unit::UnitId))
@@ -126,7 +121,7 @@ pub fn compute_stock(
         )
         // The base unit: the parent unit, or the unit itself without parent.
         .join_as(
-            JoinType::LeftJoin,
+            JoinType::InnerJoin,
             Unit::Table,
             Alias::new("parent_unit"),
             Expr::col((Alias::new("parent_unit"), Unit::UnitId)).eq(Func::coalesce([

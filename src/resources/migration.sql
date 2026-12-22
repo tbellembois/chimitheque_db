@@ -200,6 +200,59 @@ SELECT producerref_id,
 	producer
 FROM Y.producerref;
 
+-- Units: the units of a new database, with their ids (UNITS in
+-- chimitheque_defines: keep both lists the same). The units of the previous
+-- version had other ids, and wrong multipliers and parents: they are matched
+-- by label, and the copied products and storages are given the new ids.
+INSERT INTO unit (unit_id, unit_label, unit_multiplier, unit_type, unit) VALUES
+	(1, 'L', 1.0, 'quantity', NULL),
+	(2, 'mL', 0.001, 'quantity', 1),
+	(3, 'µL', 1.0e-06, 'quantity', 1),
+	(4, 'g', 1.0, 'quantity', NULL),
+	(5, 'kg', 1000.0, 'quantity', 4),
+	(7, 'mg', 0.001, 'quantity', 4),
+	(8, 'µg', 1.0e-06, 'quantity', 4),
+	(9, 'm', 1.0, 'quantity', NULL),
+	(10, 'dm', 0.1, 'quantity', 9),
+	(11, 'cm', 0.01, 'quantity', 9),
+	(12, 'K', 1.0, 'temperature', NULL),
+	(13, '°F', 255.928, 'temperature', 12),
+	(14, '°C', 274.15, 'temperature', 12),
+	(15, 'mM', 1.0, 'concentration', NULL),
+	(16, 'nM', 1.0e-06, 'concentration', 15),
+	(17, 'µM', 1.0e-03, 'concentration', 15),
+	(18, 'g/L', 1.0, 'concentration', NULL),
+	(19, 'ng/L', 1.0e-09, 'concentration', 18),
+	(20, 'µg/L', 1.0e-06, 'concentration', 18),
+	(21, 'mg/L', 1.0e-03, 'concentration', 18),
+	(22, '%', 1.0, 'concentration', NULL),
+	(23, 'X', 1.0, 'concentration', NULL),
+	(24, 'g/mol', 1.0, 'molecular_weight', NULL),
+	(25, 'item', 1.0, 'quantity', NULL);
+
+-- The units of the previous version unknown here, e.g. added by hand, are
+-- copied with a new id and no parent. A unit with an unknown type can not be:
+-- the products and storages using it lose their unit, and get the default one
+-- below.
+INSERT INTO unit (unit_label, unit_multiplier, unit_type)
+SELECT unit_label, unit_multiplier, unit_type
+FROM Y.unit
+WHERE REPLACE(unit_label, '°K', 'K') NOT IN (SELECT unit_label FROM unit)
+	AND unit_type IN ('quantity', 'concentration', 'temperature', 'molecular_weight')
+	AND unit_multiplier > 0;
+
+-- The new id of each unit of the previous version.
+CREATE TEMP TABLE unit_map AS
+SELECT old_unit.unit_id AS old_id, new_unit.unit_id AS new_id
+FROM Y.unit old_unit
+JOIN unit new_unit ON new_unit.unit_label = REPLACE(old_unit.unit_label, '°K', 'K');
+
+-- A value needs its unit. The products and storages are copied with the new
+-- ids of their units; a value without unit, in the previous version or after
+-- the mapping, gets a default one: a quantity is a number of items (25), a
+-- temperature in °C (14) and a concentration in % (22). The products of the
+-- previous version have no concentration unit: all their concentrations get %.
+
 -- Biological products and consumables need a producer reference. The products
 -- of the previous version become consumables when they have a number per
 -- carton (see their type below): those without a producer reference are given
@@ -245,6 +298,7 @@ INSERT into product (
 	name,
 	producer_ref,
 	unit_temperature,
+	unit_concentration,
 	category,
 	product_number_per_carton,
 	product_number_per_bag
@@ -285,7 +339,11 @@ SELECT product_id,
 		)
 		ELSE producerref
 	END,
-	unit_temperature,
+	COALESCE(
+		(SELECT new_id FROM unit_map WHERE old_id = unit_temperature),
+		CASE WHEN product_temperature IS NOT NULL THEN 14 END
+	),
+	CASE WHEN product_concentration IS NOT NULL THEN 22 END,
 	category,
 	product_number_per_carton,
 	product_number_per_bag
@@ -408,11 +466,19 @@ storage_number_of_carton,
 person,
 product,
 storelocation,
-unit_concentration,
-unit_quantity,
+COALESCE(
+	(SELECT new_id FROM unit_map WHERE old_id = unit_concentration),
+	CASE WHEN storage_concentration IS NOT NULL THEN 22 END
+),
+COALESCE(
+	(SELECT new_id FROM unit_map WHERE old_id = unit_quantity),
+	CASE WHEN storage_quantity IS NOT NULL THEN 25 END
+),
 supplier,
 storage
 FROM Y.storage;
+
+DROP TABLE unit_map;
 
 UPDATE storage SET storage_to_destroy = 0 WHERE storage_to_destroy is NULL;
 
@@ -475,60 +541,6 @@ SELECT tag_id,
 	tag_label
 FROM Y.tag;
 
--- Units: the units of a new database, with their ids (UNITS in
--- chimitheque_defines: keep both lists the same). The units of the previous
--- version had other ids, and wrong multipliers and parents: they are matched
--- by label, and the copied products and storages are given the new ids.
-INSERT INTO unit (unit_id, unit_label, unit_multiplier, unit_type, unit) VALUES
-	(1, 'L', 1.0, 'quantity', NULL),
-	(2, 'mL', 0.001, 'quantity', 1),
-	(3, 'µL', 1.0e-06, 'quantity', 1),
-	(4, 'g', 1.0, 'quantity', NULL),
-	(5, 'kg', 1000.0, 'quantity', 4),
-	(7, 'mg', 0.001, 'quantity', 4),
-	(8, 'µg', 1.0e-06, 'quantity', 4),
-	(9, 'm', 1.0, 'quantity', NULL),
-	(10, 'dm', 0.1, 'quantity', 9),
-	(11, 'cm', 0.01, 'quantity', 9),
-	(12, 'K', 1.0, 'temperature', NULL),
-	(13, '°F', 255.928, 'temperature', 12),
-	(14, '°C', 274.15, 'temperature', 12),
-	(15, 'mM', 1.0, 'concentration', NULL),
-	(16, 'nM', 1.0e-06, 'concentration', 15),
-	(17, 'µM', 1.0e-03, 'concentration', 15),
-	(18, 'g/L', 1.0, 'concentration', NULL),
-	(19, 'ng/L', 1.0e-09, 'concentration', 18),
-	(20, 'µg/L', 1.0e-06, 'concentration', 18),
-	(21, 'mg/L', 1.0e-03, 'concentration', 18),
-	(22, '%', 1.0, 'concentration', NULL),
-	(23, 'X', 1.0, 'concentration', NULL),
-	(24, 'g/mol', 1.0, 'molecular_weight', NULL);
-
--- The units of the previous version unknown here, e.g. added by hand, are
--- copied with a new id and no parent. A unit with an unknown type can not be:
--- the products and storages using it lose their unit.
-INSERT INTO unit (unit_label, unit_multiplier, unit_type)
-SELECT unit_label, unit_multiplier, unit_type
-FROM Y.unit
-WHERE REPLACE(unit_label, '°K', 'K') NOT IN (SELECT unit_label FROM unit)
-	AND unit_type IN ('quantity', 'concentration', 'temperature', 'molecular_weight')
-	AND unit_multiplier > 0;
-
--- The new id of each unit of the previous version.
-CREATE TEMP TABLE unit_map AS
-SELECT old_unit.unit_id AS old_id, new_unit.unit_id AS new_id
-FROM Y.unit old_unit
-JOIN unit new_unit ON new_unit.unit_label = REPLACE(old_unit.unit_label, '°K', 'K');
-
-UPDATE product
-SET unit_temperature = (SELECT new_id FROM unit_map WHERE old_id = product.unit_temperature)
-WHERE unit_temperature IS NOT NULL;
-
-UPDATE storage
-SET unit_quantity = (SELECT new_id FROM unit_map WHERE old_id = storage.unit_quantity),
-	unit_concentration = (SELECT new_id FROM unit_map WHERE old_id = storage.unit_concentration);
-
-DROP TABLE unit_map;
 
 -- Permissions: admins have none, their rights come from their role; managers
 -- only on the storages of the entities they do not manage; a person with no

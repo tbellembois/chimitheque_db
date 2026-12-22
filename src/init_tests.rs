@@ -218,6 +218,12 @@ mod tests {
             "INSERT INTO unit (unit_label, unit_type, unit_multiplier) VALUES ('x', 'quantity', 0)",
             // Own parent.
             "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location) VALUES (5, 'a', 1, 5)",
+            // A value without its unit.
+            "UPDATE product SET product_molecular_weight = 46.07 WHERE product_id = 1",
+            "UPDATE product SET product_temperature = 4 WHERE product_id = 1",
+            "UPDATE product SET product_concentration = 1 WHERE product_id = 1",
+            "INSERT INTO storage (storage_quantity, product, store_location) VALUES (1, 1, 1)",
+            "INSERT INTO storage (storage_concentration, product, store_location) VALUES (1, 1, 1)",
         ] {
             assert_rejected(&db_connection, sql, check);
         }
@@ -235,14 +241,20 @@ mod tests {
         let db_connection = constraints_db();
         db_connection
             .execute_batch(
-                "UPDATE product SET product_restricted = 1, product_molecular_weight = 46.07,
-                    product_number_per_carton = NULL, product_concentration = 0 WHERE product_id = 1;
+                "INSERT INTO unit (unit_id, unit_label, unit_type) VALUES
+                    (1, 'g/mol', 'molecular_weight'), (2, '%', 'concentration'), (3, 'L', 'quantity');
+                 UPDATE product SET product_restricted = 1, product_molecular_weight = 46.07,
+                    unit_molecular_weight = 1, product_number_per_carton = NULL,
+                    product_concentration = 0, unit_concentration = 2 WHERE product_id = 1;
                  INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store)
                     VALUES (1, 'shelf', 1, 1);
                  INSERT INTO store_location (store_location_name, entity, store_location) VALUES ('box', 1, 1);
                  INSERT INTO permission (person, permission_name, permission_item, permission_entity)
                     VALUES (1, 'w', 'products', NULL), (1, 'r', 'rproducts', NULL), (1, 'r', 'storages', 1);
-                 INSERT INTO admin (admin_person_id) VALUES (1);",
+                 INSERT INTO admin (admin_person_id) VALUES (1);
+                 INSERT INTO storage (storage_quantity, unit_quantity, storage_concentration,
+                    unit_concentration, product, store_location) VALUES (1, 3, 0, 2, 1, 1);
+                 INSERT INTO storage (product, store_location) VALUES (1, 1);",
             )
             .unwrap();
     }
@@ -478,7 +490,10 @@ mod tests {
     /// - permissions of each kind, on an entity or on all of them (-1);
     /// - a unit added by hand (mmol), and one with no type (weird);
     /// - products with temperatures, a producer reference or a number per
-    ///   carton, and storages with quantities and concentrations.
+    ///   carton, and storages with quantities and concentrations;
+    /// - values without unit: a product temperature and concentration (6), a
+    ///   storage quantity and concentration (8), and a storage quantity in the
+    ///   unit with no type (6).
     const PREVIOUS_VERSION_DATA: &str = "
         INSERT INTO entity VALUES (2, 'B', NULL), (3, 'C', NULL);
         INSERT INTO person VALUES
@@ -503,6 +518,8 @@ mod tests {
         INSERT INTO producerref (producerref_id, producerref_label, producer) VALUES (1, 'REF', 900);
         INSERT INTO product (product_id, person, name, product_temperature, unit_temperature) VALUES
             (1, 1, 1, 20, 13), (2, 1, 2, 300, 11), (3, 1, 3, NULL, NULL);
+        INSERT INTO product (product_id, person, name, product_temperature, product_concentration) VALUES
+            (6, 1, 3, 4, 70);
         INSERT INTO product (product_id, person, name, producerref) VALUES (4, 1, 1, 1);
         INSERT INTO product (product_id, person, name, product_number_per_carton) VALUES (5, 1, 2, 10);
         INSERT INTO storelocation (storelocation_id, storelocation_name, entity, storelocation_canstore, storelocation_fullpath)
@@ -516,7 +533,8 @@ mod tests {
             (4, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 5, 9, 2, 15, 0, 0, 'A3.1'),
             (5, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 3, 23, NULL, NULL, 0, 0, 'A3.2'),
             (6, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 3, 24, NULL, NULL, 0, 0, 'A3.3'),
-            (7, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 2, 1, 1, NULL, NULL, 0, 0, 'R3.1');
+            (7, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 2, 1, 1, NULL, NULL, 0, 0, 'R3.1'),
+            (8, '2024-01-01', '2024-01-01', '2024-01-01', 2, 3, 1, 4, NULL, 1, NULL, 0, 0, 'A3.4');
     ";
 
     #[test]
@@ -581,23 +599,36 @@ mod tests {
             ]
         );
 
-        // The units of a new database, and the unit added by hand.
+        // The units of a new database, the item unit included, and the unit
+        // added by hand.
         assert_eq!(
             rows("SELECT COUNT(*) || '' FROM unit"),
             [(UNITS.len() + 1).to_string()]
         );
         assert_eq!(
-            rows("SELECT unit_label || ' ' || unit_type FROM unit WHERE unit_id > 24"),
+            rows("SELECT unit_label || ' ' || unit_type FROM unit WHERE unit_id > 25"),
             ["mmol quantity"]
         );
 
-        // The products, with their type and the new unit of their temperature.
+        // The products, with their type and the new units of their temperature
+        // and concentration: a value without unit gets °C or %.
         assert_eq!(
             rows(
-                "SELECT product_id || ' ' || product_type || ' ' || IFNULL(unit_label, '-')
-                 FROM product LEFT JOIN unit ON unit_id = unit_temperature ORDER BY product_id"
+                "SELECT product_id || ' ' || product_type || ' ' || IFNULL(t.unit_label, '-')
+                    || ' ' || IFNULL(c.unit_label, '-')
+                 FROM product
+                 LEFT JOIN unit t ON t.unit_id = unit_temperature
+                 LEFT JOIN unit c ON c.unit_id = unit_concentration
+                 ORDER BY product_id"
             ),
-            ["1 chem °C", "2 chem K", "3 chem -", "4 bio -", "5 cons -"]
+            [
+                "1 chem °C -",
+                "2 chem K -",
+                "3 chem - -",
+                "4 bio - -",
+                "5 cons - -",
+                "6 chem °C %"
+            ]
         );
 
         // The consumable without producer reference is given the "unknown" one,
@@ -610,10 +641,12 @@ mod tests {
                  LEFT JOIN producer ON producer.producer_id = producer_ref.producer
                  ORDER BY product_id"
             ),
-            ["1 -", "2 -", "3 -", "4 REF of P", "5 unknown of unknown"]
+            ["1 -", "2 -", "3 -", "4 REF of P", "5 unknown of unknown", "6 -"]
         );
 
-        // The storages, with the new units; the unit with no type is lost.
+        // The storages, with the new units; a quantity without unit, or in the
+        // unit with no type, is a number of items, a concentration without
+        // unit is in %.
         assert_eq!(
             rows(
                 "SELECT storage_id || ' ' || IFNULL(q.unit_label, '-') || ' ' || IFNULL(c.unit_label, '-')
@@ -628,9 +661,10 @@ mod tests {
                 "3 kg mg/L",
                 "4 dm µM",
                 "5 mmol -",
-                "6 - -",
+                "6 item -",
                 // In a store location that can not store: kept.
-                "7 L -"
+                "7 L -",
+                "8 item %"
             ]
         );
 
