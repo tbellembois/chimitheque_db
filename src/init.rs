@@ -29,9 +29,10 @@ use chimitheque_types::{
     symbol::Symbol,
     tag::Tag,
     unit::Unit,
+    unittype::UnitType,
 };
 use chrono::{DateTime, Utc};
-use log::{debug, error, info};
+use log::{debug, error, info, warn};
 use rusqlite::{
     Batch, Connection, OpenFlags, OptionalExtension, Row, Transaction,
     config::DbConfig,
@@ -39,6 +40,7 @@ use rusqlite::{
     params, params_from_iter,
     types::{Type, Value},
 };
+use std::collections::HashMap;
 use std::env;
 use std::path::Path;
 use std::str::FromStr;
@@ -153,7 +155,7 @@ struct SanitizedTable<'a, T> {
     /// The columns read by `from_row`, the id first.
     select: &'static str,
     from_row: fn(&Row) -> rusqlite::Result<T>,
-    sanitize: fn(&mut T) -> Result<(), ValidationError>,
+    sanitize: &'a dyn Fn(&mut T) -> Result<(), ValidationError>,
     /// The columns the sanitizer can change, and their value in a row.
     written: &'a [WrittenColumn<T>],
     /// The columns of the UNIQUE constraints with a written column.
@@ -294,6 +296,44 @@ fn parsed<T: FromStr<Err = ParseError>>(row: &Row, index: usize) -> rusqlite::Re
         .map_err(|err| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(err)))
 }
 
+/// Applies a fix of [`sanitize`]: `sql` changes the rows breaking `rule` and
+/// returns a description of each of them, which is logged.
+fn fix_rows(
+    db_connection: &Connection,
+    rule: &str,
+    sql: &str,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let fixed_rows: Vec<String> = db_connection
+        .prepare(sql)?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for fixed_row in fixed_rows {
+        warn!("fixed: {rule}: {fixed_row}");
+    }
+    Ok(())
+}
+
+/// Checks a rule of [`sanitize`] that can not be fixed: `sql` returns a
+/// description of each row breaking `rule`.
+fn check_rows(
+    db_connection: &Connection,
+    skip_errors: bool,
+    rule: &str,
+    sql: &str,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let invalid_rows: Vec<String> = db_connection
+        .prepare(sql)?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for invalid_row in invalid_rows {
+        if !skip_errors {
+            return Err(format!("{rule}: {invalid_row}").into());
+        }
+        error!("skipping error: {rule}: {invalid_row}");
+    }
+    Ok(())
+}
+
 /// Sanitizes and validates a table with an id and a single UNIQUE label.
 macro_rules! sanitize_label_table {
     ($db_connection:expr, $skip_errors:expr, $type:ident, $table:literal, $id:ident, $label:ident) => {
@@ -311,7 +351,7 @@ macro_rules! sanitize_label_table {
                         ..Default::default()
                     })
                 },
-                sanitize: $type::sanitize_and_validate,
+                sanitize: &$type::sanitize_and_validate,
                 written: &[(stringify!($label), |item: &$type| {
                     Value::from(item.$label.clone())
                 })],
@@ -329,9 +369,20 @@ macro_rules! sanitize_label_table {
 /// compounds, physical states, signal words, symbols, tags, hazard and
 /// precautionary statements, producers and suppliers and their references,
 /// units), the people and their permissions, the entities, the store
-/// locations, the products, the storages and the borrowings. A row is written
-/// only if its sanitized values changed, and not if they are the ones of
-/// another row.
+/// locations, the products (with the types of their units), the storages
+/// (with the types of their units) and the borrowings. A row is written only
+/// if its sanitized values changed, and not if they are the ones of another
+/// row.
+///
+/// The rules of the saves between rows are checked too:
+/// - the roles, memberships and permissions of the people are fixed, as the
+///   functions setting them do: an admin has no entity and no permission, a
+///   manager is a member of the entities they manage and has only storages
+///   permissions on their other entities, and a person has no permission
+///   outside their entities. Each fix is logged;
+/// - a store location in another entity than its parent, a store location
+///   inside itself, and a borrowed storage history row can not be fixed: they
+///   are invalid rows.
 ///
 /// With `skip_errors`, an invalid row is logged, its values cleaned before
 /// the error are saved, and the next row is processed. Without, the first
@@ -341,6 +392,12 @@ pub fn sanitize(
     skip_errors: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let tx = db_connection.transaction()?;
+
+    // The types of the units, for the units of the products and the storages.
+    let unit_types: HashMap<u64, UnitType> = tx
+        .prepare("SELECT unit_id, unit_type FROM unit")?
+        .query_map([], |row| Ok((row.get(0)?, parsed(row, 1)?)))?
+        .collect::<Result<_, _>>()?;
 
     sanitize_table(
         &tx,
@@ -357,7 +414,7 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: CasNumber::sanitize_and_validate,
+            sanitize: &CasNumber::sanitize_and_validate,
             written: &[
                 ("cas_number_label", |item: &CasNumber| {
                     Value::from(item.cas_number_label.clone())
@@ -462,7 +519,7 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: HazardStatement::sanitize_and_validate,
+            sanitize: &HazardStatement::sanitize_and_validate,
             written: &[
                 ("hazard_statement_label", |item: &HazardStatement| {
                     Value::from(item.hazard_statement_label.clone())
@@ -493,7 +550,7 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: PrecautionaryStatement::sanitize_and_validate,
+            sanitize: &PrecautionaryStatement::sanitize_and_validate,
             written: &[
                 (
                     "precautionary_statement_label",
@@ -530,7 +587,7 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: ProducerRef::sanitize_and_validate,
+            sanitize: &ProducerRef::sanitize_and_validate,
             written: &[("producer_ref_label", |item: &ProducerRef| {
                 Value::from(item.producer_ref_label.clone())
             })],
@@ -556,7 +613,7 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: SupplierRef::sanitize_and_validate,
+            sanitize: &SupplierRef::sanitize_and_validate,
             written: &[("supplier_ref_label", |item: &SupplierRef| {
                 Value::from(item.supplier_ref_label.clone())
             })],
@@ -579,7 +636,7 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: Unit::sanitize_and_validate,
+            sanitize: &Unit::sanitize_and_validate,
             written: &[("unit_label", |item: &Unit| {
                 Value::from(item.unit_label.clone())
             })],
@@ -602,7 +659,7 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: Entity::sanitize_and_validate,
+            sanitize: &Entity::sanitize_and_validate,
             written: &[
                 ("entity_name", |item: &Entity| {
                     Value::from(item.entity_name.clone())
@@ -615,8 +672,7 @@ pub fn sanitize(
         },
     )?;
 
-    // The permissions and the entities of a person are checked below and in
-    // the permission table.
+    // The roles, memberships and permissions of the people are fixed below.
     sanitize_table(
         &tx,
         skip_errors,
@@ -631,12 +687,83 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: Person::sanitize_and_validate,
+            sanitize: &Person::sanitize_and_validate,
             written: &[("person_email", |item: &Person| {
                 Value::from(item.person_email.clone())
             })],
             unique: &[&["person_email"]],
         },
+    )?;
+
+    // The roles, memberships and permissions of the people, fixed as the
+    // functions setting them do (`set_person_admin`, `set_person_manager` and
+    // the person save). See PERMISSIONS.md.
+    info!("- fixing the roles, memberships and permissions of the people");
+
+    // An admin has no entity and no permission: their rights come from their
+    // role.
+    fix_rows(
+        &tx,
+        "an admin manages no entity",
+        "DELETE FROM entitypeople
+         WHERE entitypeople_person_id IN (SELECT admin_person_id FROM admin)
+         RETURNING 'person ' || entitypeople_person_id || ', entity ' || entitypeople_entity_id",
+    )?;
+    fix_rows(
+        &tx,
+        "an admin is a member of no entity",
+        "DELETE FROM personentities
+         WHERE personentities_person_id IN (SELECT admin_person_id FROM admin)
+         RETURNING 'person ' || personentities_person_id || ', entity ' || personentities_entity_id",
+    )?;
+    fix_rows(
+        &tx,
+        "an admin has no permission",
+        "DELETE FROM permission
+         WHERE person IN (SELECT admin_person_id FROM admin)
+         RETURNING 'person ' || person || ', ' || permission_name || ' ' || permission_item || ' ' || IFNULL(permission_entity, '')",
+    )?;
+
+    // A manager is a member of the entities they manage, and has no permission
+    // on the products nor on the storages of those entities: their role gives
+    // them.
+    fix_rows(
+        &tx,
+        "a manager is a member of the entities they manage",
+        "INSERT INTO personentities (personentities_person_id, personentities_entity_id)
+         SELECT entitypeople_person_id, entitypeople_entity_id FROM entitypeople
+         WHERE NOT EXISTS (SELECT 1 FROM personentities
+             WHERE personentities_person_id = entitypeople_person_id
+                 AND personentities_entity_id = entitypeople_entity_id)
+         RETURNING 'person ' || personentities_person_id || ', entity ' || personentities_entity_id",
+    )?;
+    fix_rows(
+        &tx,
+        "a manager has no permission on the products, nor on the storages of the entities they manage",
+        "DELETE FROM permission
+         WHERE person IN (SELECT entitypeople_person_id FROM entitypeople)
+             AND (permission_entity IS NULL
+                 OR EXISTS (SELECT 1 FROM entitypeople
+                     WHERE entitypeople_person_id = person
+                         AND entitypeople_entity_id = permission_entity))
+         RETURNING 'person ' || person || ', ' || permission_name || ' ' || permission_item || ' ' || IFNULL(permission_entity, '')",
+    )?;
+
+    // A person has permissions only on the storages of their entities, and
+    // none without an entity. There is one permission per item and entity:
+    // idx_permission_unique refuses the others.
+    fix_rows(
+        &tx,
+        "no permission outside the entities of the person",
+        "DELETE FROM permission
+         WHERE (permission_entity IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM personentities
+                     WHERE personentities_person_id = person
+                         AND personentities_entity_id = permission_entity))
+             OR (permission_entity IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM personentities
+                     WHERE personentities_person_id = person))
+         RETURNING 'person ' || person || ', ' || permission_name || ' ' || permission_item || ' ' || IFNULL(permission_entity, '')",
     )?;
 
     // A permission is only validated: it has nothing to clean.
@@ -658,7 +785,7 @@ pub fn sanitize(
                     permission_entity: row.get(4)?,
                 })
             },
-            sanitize: |permission| permission.validate(),
+            sanitize: &|permission: &mut Permission| permission.validate(),
             written: &[],
             unique: &[],
         },
@@ -683,7 +810,7 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: StoreLocation::sanitize_and_validate,
+            sanitize: &StoreLocation::sanitize_and_validate,
             written: &[
                 ("store_location_name", |item: &StoreLocation| {
                     Value::from(item.store_location_name.clone())
@@ -748,7 +875,10 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: Product::sanitize_and_validate,
+            sanitize: &|product: &mut Product| {
+                product.sanitize_and_validate()?;
+                product.validate_unit_types(|unit_id| unit_types.get(&unit_id).copied())
+            },
             written: &[
                 ("product_inchi", |item: &Product| {
                     Value::from(item.product_inchi.clone())
@@ -823,7 +953,10 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: Storage::sanitize_and_validate,
+            sanitize: &|storage: &mut Storage| {
+                storage.sanitize_and_validate()?;
+                storage.validate_unit_types(|unit_id| unit_types.get(&unit_id).copied())
+            },
             written: &[
                 ("storage_comment", |item: &Storage| {
                     Value::from(item.storage_comment.clone())
@@ -858,12 +991,48 @@ pub fn sanitize(
                     ..Default::default()
                 })
             },
-            sanitize: Borrowing::sanitize_and_validate,
+            sanitize: &Borrowing::sanitize_and_validate,
             written: &[("borrowing_comment", |item: &Borrowing| {
                 Value::from(item.borrowing_comment.clone())
             })],
             unique: &[],
         },
+    )?;
+
+    // The rules of the saves between rows that can not be fixed.
+    info!("- checking the store locations and the borrowings");
+
+    check_rows(
+        &tx,
+        skip_errors,
+        "the parent store location must be in the same entity",
+        "SELECT 'store_location ' || child.store_location_id || ' of entity ' || child.entity
+             || ', parent ' || parent.store_location_id || ' of entity ' || parent.entity
+         FROM store_location child
+         JOIN store_location parent ON parent.store_location_id = child.store_location
+         WHERE parent.entity <> child.entity",
+    )?;
+    check_rows(
+        &tx,
+        skip_errors,
+        "a store location can not be inside itself",
+        "WITH RECURSIVE ancestor(id, ancestor_id) AS (
+             SELECT store_location_id, store_location FROM store_location
+             WHERE store_location IS NOT NULL
+             UNION
+             SELECT ancestor.id, store_location.store_location FROM ancestor
+             JOIN store_location ON store_location.store_location_id = ancestor.ancestor_id
+             WHERE store_location.store_location IS NOT NULL
+         )
+         SELECT 'store_location ' || id FROM ancestor WHERE id = ancestor_id",
+    )?;
+    check_rows(
+        &tx,
+        skip_errors,
+        "a storage history row can not be borrowed",
+        "SELECT 'borrowing ' || borrowing_id || ', storage ' || borrowing.storage FROM borrowing
+         JOIN storage ON storage.storage_id = borrowing.storage
+         WHERE storage.storage IS NOT NULL",
     )?;
 
     tx.commit()?;

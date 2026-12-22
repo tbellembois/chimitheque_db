@@ -815,4 +815,91 @@ mod tests {
         );
         assert_eq!(text(&db, name), Some("ETHYL ALCOHOL".to_string()));
     }
+
+    /// The rows of `sql`, one text per row.
+    fn texts(db: &Connection, sql: &str) -> Vec<String> {
+        db.prepare(sql)
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn sanitize_fixes_the_people() {
+        let mut db = crate::test_utils::init_test_with_fixture();
+        let permissions = |db: &Connection| {
+            texts(
+                db,
+                "SELECT person || ' ' || permission_name || ' ' || permission_item || ' ' || IFNULL(permission_entity, '')
+                 FROM permission ORDER BY 1",
+            )
+        };
+        let valid_permissions = permissions(&db);
+        db.execute_batch(
+            // The admin (1) is a member and a manager of Geology (4), with a
+            // permission.
+            "INSERT INTO personentities (personentities_person_id, personentities_entity_id) VALUES (1, 4);
+             INSERT INTO entitypeople (entitypeople_entity_id, entitypeople_person_id) VALUES (4, 1);
+             INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'w', 'products', NULL);
+             -- chemistry.manager (2) is not a member of Chemistry (1), which they
+             -- manage, and has permissions on the products and on Chemistry.
+             DELETE FROM personentities WHERE personentities_person_id = 2;
+             INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES
+                 (2, 'w', 'products', NULL), (2, 'w', 'storages', 1);
+             -- new.user (6) has no entity, biology.user (5) is not a member of
+             -- Chemistry (1).
+             INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES
+                 (6, 'r', 'rproducts', NULL), (5, 'w', 'storages', 1);
+             -- physics.manager (9) reads the storages of Biology (2), which they
+             -- do not manage: kept.
+             INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES
+                 (9, 'r', 'storages', 2);",
+        )
+        .unwrap();
+
+        sanitize(&mut db, false).unwrap();
+
+        let mut expected_permissions = valid_permissions;
+        expected_permissions.push("9 r storages 2".to_string());
+        expected_permissions.sort();
+        assert_eq!(permissions(&db), expected_permissions);
+        assert_eq!(
+            texts(
+                &db,
+                "SELECT 'member of ' || personentities_entity_id FROM personentities WHERE personentities_person_id IN (1, 2)
+                 UNION ALL SELECT 'manager of ' || entitypeople_entity_id FROM entitypeople WHERE entitypeople_person_id IN (1, 2)"
+            ),
+            ["member of 1", "manager of 1"]
+        );
+
+        // Once fixed, the people are kept.
+        let changes = db.total_changes();
+        sanitize(&mut db, false).unwrap();
+        assert_eq!(db.total_changes(), changes);
+    }
+
+    #[test]
+    fn sanitize_reports_the_rules_it_can_not_fix() {
+        for sql in [
+            // A store location of Biology in one of Chemistry.
+            "UPDATE store_location SET store_location = 1 WHERE store_location_id = 6",
+            // Room 101 inside its Shelf.
+            "UPDATE store_location SET store_location = 3 WHERE store_location_id = 1",
+            // The borrowing of a storage history row.
+            "UPDATE borrowing SET storage = 4 WHERE borrowing_id = 1",
+            // A quantity unit as the temperature unit of a product, or as the
+            // concentration unit of a storage.
+            "UPDATE product SET unit_temperature = (SELECT unit_id FROM unit WHERE unit_label = 'mL') WHERE product_id = 2",
+            "UPDATE storage SET storage_concentration = 1, unit_concentration = (SELECT unit_id FROM unit WHERE unit_label = 'mL') WHERE storage_id = 1",
+        ] {
+            let mut db = crate::test_utils::init_test_with_fixture();
+            db.execute(sql, []).unwrap();
+
+            assert!(sanitize(&mut db, false).is_err(), "{sql}");
+            // The row is kept, and the other rows sanitized.
+            sanitize(&mut db, true).unwrap();
+        }
+    }
 }

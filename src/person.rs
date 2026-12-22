@@ -680,7 +680,7 @@ pub fn get_admins(
 }
 
 /// Makes the person an administrator. An admin can do everything: their
-/// permissions are deleted.
+/// permissions, memberships and managed entities are deleted.
 pub fn set_person_admin(
     db_connection: &mut Connection,
     person_id: u64,
@@ -693,6 +693,14 @@ pub fn set_person_admin(
         [person_id],
     )?;
     db_transaction.execute("DELETE FROM permission WHERE person = ?1", [person_id])?;
+    db_transaction.execute(
+        "DELETE FROM personentities WHERE personentities_person_id = ?1",
+        [person_id],
+    )?;
+    db_transaction.execute(
+        "DELETE FROM entitypeople WHERE entitypeople_person_id = ?1",
+        [person_id],
+    )?;
     db_transaction.commit()?;
 
     Ok(())
