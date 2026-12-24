@@ -66,6 +66,8 @@ pub mod pubchemproduct;
 pub mod reference;
 /// The regex SQL functions: `regexp` and `regex_capture`.
 pub mod regex;
+/// Sanitization and validation of the stored rows.
+pub mod sanitize;
 /// Generic functions for the types with only an id and a text.
 pub mod searchable;
 /// GHS signal words.
