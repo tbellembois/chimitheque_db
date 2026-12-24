@@ -4,9 +4,11 @@ Database layer of [Chimithèque](https://github.com/tbellembois/chimitheque_back
 
 It reads and writes the SQLite database with [sea-query](https://github.com/SeaQL/sea-query). The data is validated by [chimitheque_types](https://github.com/tbellembois/chimitheque_types) before being saved here: the database schema is the last safety net.
 
-## SQLite regex extension
+## SQLite regex functions
 
-The barcode generation uses the [sqlite-regex](https://github.com/asg017/sqlite-regex) extension. `connect` loads `regex0.so` from the directory given by the `SQLITE_EXTENSION_DIR` environment variable. The tests use `src/extensions/regex0.so`.
+The REGEXP checks of the schema and the barcode generation use two SQL functions, registered on each connection by `init::register_regex_functions` (`connect` and `connect_test` call it), with the syntax of the [regex](https://docs.rs/regex) crate: `regexp(pattern, text)`, called by `text REGEXP pattern`, and `regex_capture(pattern, text, group)`. No SQLite extension is loaded.
+
+The `sqlite3` command line tool does not have them: `src/extensions/regex0.so`, the [sqlite-regex](https://github.com/asg017/sqlite-regex) extension, is only kept to run `migration.sql` by hand (`.load src/extensions/regex0.so`). It leaks memory on each call: do not load it in the application.
 
 ## Resources
 

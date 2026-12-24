@@ -40,8 +40,8 @@ csv = { version = "1.4.0", default-features = false }
 env_logger = { version = "0.11.10", default-features = false, optional = true }
 log = { version = "0.4.29", default-features = false }
 qrcode-png = { version = "0.4.1", default-features = false }
-regex = { version = "1.13.1", default-features = false }
-rusqlite = { version = "0.38.0", default-features = false, features = ["load_extension", "bundled"] }
+regex = { version = "1.13.1", default-features = false, features = ["std", "unicode"] }
+rusqlite = { version = "0.38.0", default-features = false, features = ["bundled", "functions"] }
 sea-query = { version = "1.0.1", default-features = false, features = ["derive", "backend-sqlite"] }
 sea-query-rusqlite = { version = "0.8.0", default-features = false }
 serde = { version = "1.0.228", default-features = false , features = ["derive"] }

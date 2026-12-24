@@ -18,10 +18,6 @@ pub fn init_test() -> Connection {
         let _ = env_logger::builder().is_test(true).try_init();
     });
 
-    unsafe {
-        std::env::set_var("SQLITE_EXTENSION_DIR", "src/extensions");
-    };
-
     let mut db_connection = connect_test();
 
     create_tables(&mut db_connection).unwrap();
