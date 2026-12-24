@@ -495,7 +495,8 @@ BEGIN
 END;
 
 -- The rules below are checked by chimitheque_types and the chimitheque_back
--- handlers, and reported by sanitize for the rows saved before them.
+-- handlers, and enforced by migration.sql for the data of the previous version.
+-- The unit types, a rule of chimitheque_types, are reported by sanitize too.
 
 -- A unit of a storage or a product has the type of its value. A missing unit
 -- is left to the foreign keys.
