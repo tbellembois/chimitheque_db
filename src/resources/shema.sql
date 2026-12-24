@@ -1,5 +1,13 @@
 BEGIN TRANSACTION;
 
+-- The required texts are not empty and trimmed; the optional texts are NULL,
+-- or not empty and trimmed, as chimitheque_types saves them. The formats
+-- (CAS and CE numbers, GHS references, CMR codes, colors, InChI and InChIKey)
+-- are checked with REGEXP: open the database with the regexp function
+-- registered (init::register_regex_functions), or the regex0 extension loaded.
+-- The check digits of the CAS and CE numbers are checked by chimitheque_types
+-- only.
+
 CREATE TABLE IF NOT EXISTS "bookmark" (
 	"bookmark_id"	INTEGER,
 	"person"	INTEGER NOT NULL,
@@ -12,7 +20,7 @@ CREATE TABLE IF NOT EXISTS "bookmark" (
 
 CREATE TABLE IF NOT EXISTS "borrowing" (
 	"borrowing_id"	INTEGER,
-	"borrowing_comment"	TEXT,
+	"borrowing_comment"	TEXT CHECK ("borrowing_comment" IS NULL OR ("borrowing_comment" <> '' AND "borrowing_comment" = trim("borrowing_comment"))),
 	"person"	INTEGER NOT NULL,
 	"borrower"	INTEGER NOT NULL,
 	"storage"	INTEGER NOT NULL UNIQUE,
@@ -24,21 +32,21 @@ CREATE TABLE IF NOT EXISTS "borrowing" (
 
 CREATE TABLE IF NOT EXISTS "cas_number" (
 	"cas_number_id"	INTEGER,
-	"cas_number_label"	TEXT NOT NULL UNIQUE CHECK ("cas_number_label" <> ''),
-	"cas_number_cmr"	TEXT,
+	"cas_number_label"	TEXT NOT NULL UNIQUE CHECK ("cas_number_label" <> '' AND "cas_number_label" = trim("cas_number_label") AND "cas_number_label" REGEXP '^[0-9]{2,7}-[0-9]{2}-[0-9]$'),
+	"cas_number_cmr"	TEXT CHECK ("cas_number_cmr" IS NULL OR ("cas_number_cmr" <> '' AND "cas_number_cmr" = trim("cas_number_cmr") AND "cas_number_cmr" REGEXP '(?i)^(?:C1A|C1B|C2|M1A|M1B|M2|R1A|R1B|R2|LACT)(?:\s+(?:C1A|C1B|C2|M1A|M1B|M2|R1A|R1B|R2|LACT))*$')),
 	PRIMARY KEY("cas_number_id")
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "ce_number" (
 	"ce_number_id"	INTEGER,
-	"ce_number_label"	TEXT NOT NULL UNIQUE CHECK ("ce_number_label" <> ''),
+	"ce_number_label"	TEXT NOT NULL UNIQUE CHECK ("ce_number_label" <> '' AND "ce_number_label" = trim("ce_number_label") AND "ce_number_label" REGEXP '^[0-9]{3}-[0-9]{3}-[0-9]$'),
 	PRIMARY KEY("ce_number_id")
 ) STRICT;
 
 -- defined in ../define.rs CATEGORIES
 CREATE TABLE IF NOT EXISTS "category" (
 	"category_id"	INTEGER,
-	"category_label"	TEXT NOT NULL UNIQUE CHECK ("category_label" <> ''),
+	"category_label"	TEXT NOT NULL UNIQUE CHECK ("category_label" <> '' AND "category_label" = trim("category_label")),
 	PRIMARY KEY("category_id")
 ) STRICT;
 
@@ -46,19 +54,19 @@ CREATE TABLE IF NOT EXISTS "category" (
 -- defined in ../define.rs CLASSES_OF_COMPOUNDS
 CREATE TABLE IF NOT EXISTS "class_of_compound" (
 	"class_of_compound_id"	INTEGER,
-	"class_of_compound_label"	TEXT NOT NULL UNIQUE CHECK ("class_of_compound_label" <> ''),
+	"class_of_compound_label"	TEXT NOT NULL UNIQUE CHECK ("class_of_compound_label" <> '' AND "class_of_compound_label" = trim("class_of_compound_label")),
 	PRIMARY KEY("class_of_compound_id")
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "empirical_formula" (
 	"empirical_formula_id"	INTEGER,
-	"empirical_formula_label"	TEXT NOT NULL UNIQUE CHECK ("empirical_formula_label" <> ''),
+	"empirical_formula_label"	TEXT NOT NULL UNIQUE CHECK ("empirical_formula_label" <> '' AND "empirical_formula_label" = trim("empirical_formula_label")),
 	PRIMARY KEY("empirical_formula_id")
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "linear_formula" (
 	"linear_formula_id"	INTEGER,
-	"linear_formula_label"	TEXT NOT NULL UNIQUE CHECK ("linear_formula_label" <> ''),
+	"linear_formula_label"	TEXT NOT NULL UNIQUE CHECK ("linear_formula_label" <> '' AND "linear_formula_label" = trim("linear_formula_label")),
 	PRIMARY KEY("linear_formula_id")
 ) STRICT;
 
@@ -69,9 +77,9 @@ CREATE TABLE IF NOT EXISTS "linear_formula" (
 -- second item is the hazard_statement_label
 CREATE TABLE IF NOT EXISTS "hazard_statement" (
 	"hazard_statement_id"	INTEGER,
-	"hazard_statement_label"	TEXT NOT NULL CHECK ("hazard_statement_label" <> ''),
-	"hazard_statement_reference"	TEXT NOT NULL UNIQUE CHECK ("hazard_statement_reference" <> ''),
-	"hazard_statement_cmr"	TEXT,
+	"hazard_statement_label"	TEXT NOT NULL CHECK ("hazard_statement_label" <> '' AND "hazard_statement_label" = trim("hazard_statement_label")),
+	"hazard_statement_reference"	TEXT NOT NULL UNIQUE CHECK ("hazard_statement_reference" <> '' AND "hazard_statement_reference" = trim("hazard_statement_reference") AND "hazard_statement_reference" REGEXP '^(?:EU)?H[0-9]{3}[A-Za-z]{0,2}(?:\+(?:EU)?H[0-9]{3}[A-Za-z]{0,2})*$'),
+	"hazard_statement_cmr"	TEXT CHECK ("hazard_statement_cmr" IS NULL OR ("hazard_statement_cmr" <> '' AND "hazard_statement_cmr" = trim("hazard_statement_cmr") AND "hazard_statement_cmr" REGEXP '(?i)^(?:C1A|C1B|C2|M1A|M1B|M2|R1A|R1B|R2|LACT)(?:\s+(?:C1A|C1B|C2|M1A|M1B|M2|R1A|R1B|R2|LACT))*$')),
 	PRIMARY KEY("hazard_statement_id")
 ) STRICT;
 
@@ -82,49 +90,49 @@ CREATE TABLE IF NOT EXISTS "hazard_statement" (
 -- second item is the precautionary_statement_label
 CREATE TABLE IF NOT EXISTS "precautionary_statement" (
 	"precautionary_statement_id"	INTEGER,
-	"precautionary_statement_label"	TEXT NOT NULL CHECK ("precautionary_statement_label" <> ''),
-	"precautionary_statement_reference"	TEXT NOT NULL UNIQUE CHECK ("precautionary_statement_reference" <> ''),
+	"precautionary_statement_label"	TEXT NOT NULL CHECK ("precautionary_statement_label" <> '' AND "precautionary_statement_label" = trim("precautionary_statement_label")),
+	"precautionary_statement_reference"	TEXT NOT NULL UNIQUE CHECK ("precautionary_statement_reference" <> '' AND "precautionary_statement_reference" = trim("precautionary_statement_reference") AND "precautionary_statement_reference" REGEXP '^P[0-9]{3}(?:\+P[0-9]{3})*(?:\[\+P[0-9]{3}\])?$'),
 	PRIMARY KEY("precautionary_statement_id")
 ) STRICT;
 
 -- defined in ../define.rs PHYSICAL_STATES
 CREATE TABLE IF NOT EXISTS "physical_state" (
 	"physical_state_id"	INTEGER,
-	"physical_state_label"	TEXT NOT NULL UNIQUE CHECK ("physical_state_label" <> ''),
+	"physical_state_label"	TEXT NOT NULL UNIQUE CHECK ("physical_state_label" <> '' AND "physical_state_label" = trim("physical_state_label")),
 	PRIMARY KEY("physical_state_id")
 ) STRICT;
 
 -- defined in ../define.rs SIGNAL_WORDS
 CREATE TABLE IF NOT EXISTS "signal_word" (
 	"signal_word_id"	INTEGER,
-	"signal_word_label"	TEXT NOT NULL UNIQUE CHECK ("signal_word_label" <> ''),
+	"signal_word_label"	TEXT NOT NULL UNIQUE CHECK ("signal_word_label" <> '' AND "signal_word_label" = trim("signal_word_label")),
 	PRIMARY KEY("signal_word_id")
 ) STRICT;
 
 -- defined in ../define.rs SYMBOLS
 CREATE TABLE IF NOT EXISTS "symbol" (
 	"symbol_id"	INTEGER,
-	"symbol_label"	TEXT NOT NULL UNIQUE CHECK ("symbol_label" <> ''),
+	"symbol_label"	TEXT NOT NULL UNIQUE CHECK ("symbol_label" <> '' AND "symbol_label" = trim("symbol_label")),
 	PRIMARY KEY("symbol_id")
 ) STRICT;
 
 -- defined in ../define.rs TAGS
 CREATE TABLE IF NOT EXISTS "tag" (
 	"tag_id"	INTEGER,
-	"tag_label"	TEXT NOT NULL UNIQUE CHECK ("tag_label" <> ''),
+	"tag_label"	TEXT NOT NULL UNIQUE CHECK ("tag_label" <> '' AND "tag_label" = trim("tag_label")),
 	PRIMARY KEY("tag_id")
 ) STRICT;
 
 -- defined in ../define.rs PRODUCERS
 CREATE TABLE IF NOT EXISTS "producer" (
 	"producer_id"	INTEGER,
-	"producer_label"	TEXT NOT NULL UNIQUE CHECK ("producer_label" <> ''),
+	"producer_label"	TEXT NOT NULL UNIQUE CHECK ("producer_label" <> '' AND "producer_label" = trim("producer_label")),
 	PRIMARY KEY("producer_id")
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "producer_ref" (
 	"producer_ref_id"	INTEGER,
-	"producer_ref_label"	TEXT NOT NULL CHECK ("producer_ref_label" <> ''),
+	"producer_ref_label"	TEXT NOT NULL CHECK ("producer_ref_label" <> '' AND "producer_ref_label" = trim("producer_ref_label")),
 	"producer"	INTEGER NOT NULL,
 	PRIMARY KEY("producer_ref_id"),
 	UNIQUE("producer", "producer_ref_label"),
@@ -134,13 +142,13 @@ CREATE TABLE IF NOT EXISTS "producer_ref" (
 -- defined in ../define.rs SUPPLIERS
 CREATE TABLE IF NOT EXISTS "supplier" (
 	"supplier_id"	INTEGER,
-	"supplier_label"	TEXT NOT NULL UNIQUE CHECK ("supplier_label" <> ''),
+	"supplier_label"	TEXT NOT NULL UNIQUE CHECK ("supplier_label" <> '' AND "supplier_label" = trim("supplier_label")),
 	PRIMARY KEY("supplier_id")
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "supplier_ref" (
 	"supplier_ref_id"	INTEGER,
-	"supplier_ref_label"	TEXT NOT NULL CHECK ("supplier_ref_label" <> ''),
+	"supplier_ref_label"	TEXT NOT NULL CHECK ("supplier_ref_label" <> '' AND "supplier_ref_label" = trim("supplier_ref_label")),
 	"supplier"	INTEGER NOT NULL,
 	PRIMARY KEY("supplier_ref_id"),
 	UNIQUE("supplier", "supplier_ref_label"),
@@ -149,14 +157,15 @@ CREATE TABLE IF NOT EXISTS "supplier_ref" (
 
 CREATE TABLE IF NOT EXISTS "name" (
 	"name_id"	INTEGER,
-	"name_label"	TEXT NOT NULL UNIQUE CHECK ("name_label" <> ''),
+	-- In uppercase, as chimitheque_types saves it.
+	"name_label"	TEXT NOT NULL UNIQUE CHECK ("name_label" <> '' AND "name_label" = trim("name_label") AND "name_label" = upper("name_label")),
 	PRIMARY KEY("name_id")
 ) STRICT;
 
 -- defined in ../define.rs UNITS
 CREATE TABLE IF NOT EXISTS "unit" (
 	"unit_id"	INTEGER,
-	"unit_label"	TEXT NOT NULL UNIQUE CHECK ("unit_label" <> ''),
+	"unit_label"	TEXT NOT NULL UNIQUE CHECK ("unit_label" <> '' AND "unit_label" = trim("unit_label")),
 	"unit_multiplier"	REAL NOT NULL DEFAULT 1 CHECK ("unit_multiplier" > 0),
 	"unit_type"	TEXT NOT NULL CHECK ("unit_type" IN ('quantity', 'concentration', 'temperature', 'molecular_weight')),
 	"unit"	INTEGER CHECK ("unit" <> "unit_id"),
@@ -187,32 +196,33 @@ CREATE TABLE IF NOT EXISTS "admin" (
 
 CREATE TABLE IF NOT EXISTS "entity" (
 	"entity_id"	INTEGER,
-	"entity_name"	TEXT NOT NULL UNIQUE CHECK ("entity_name" <> ''),
-	"entity_description"	TEXT,
+	"entity_name"	TEXT NOT NULL UNIQUE CHECK ("entity_name" <> '' AND "entity_name" = trim("entity_name")),
+	"entity_description"	TEXT CHECK ("entity_description" IS NULL OR ("entity_description" <> '' AND "entity_description" = trim("entity_description"))),
 	PRIMARY KEY("entity_id")
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "person" (
 	"person_id"	INTEGER,
-	"person_email"	TEXT NOT NULL UNIQUE CHECK ("person_email" <> ''),
+	-- Trimmed and lowercased, as chimitheque_types saves it.
+	"person_email"	TEXT NOT NULL UNIQUE CHECK ("person_email" <> '' AND "person_email" = lower(trim("person_email"))),
 	PRIMARY KEY("person_id")
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "product" (
 	"product_id"	INTEGER,
 	"product_type"	TEXT NOT NULL CHECK ("product_type" IN ('chem', 'bio', 'cons')),
-	"product_inchi"	TEXT,
-	"product_inchikey"	TEXT,
-	"product_canonical_smiles"	TEXT,
-	"product_specificity"	TEXT,
-	"product_msds"	TEXT,
+	"product_inchi"	TEXT CHECK ("product_inchi" IS NULL OR ("product_inchi" <> '' AND "product_inchi" = trim("product_inchi") AND "product_inchi" REGEXP '^InChI=1[S]?/[A-Z0-9.+-]+(/c[0-9xX*(),-]+)?(/h[0-9hH,+-]+)?.*$')),
+	"product_inchikey"	TEXT CHECK ("product_inchikey" IS NULL OR ("product_inchikey" <> '' AND "product_inchikey" = trim("product_inchikey") AND "product_inchikey" REGEXP '^[A-Z]{14}-[A-Z]{8}[SN]A-[A-Z]$')),
+	"product_canonical_smiles"	TEXT CHECK ("product_canonical_smiles" IS NULL OR ("product_canonical_smiles" <> '' AND "product_canonical_smiles" = trim("product_canonical_smiles"))),
+	"product_specificity"	TEXT CHECK ("product_specificity" IS NULL OR ("product_specificity" <> '' AND "product_specificity" = trim("product_specificity"))),
+	"product_msds"	TEXT CHECK ("product_msds" IS NULL OR ("product_msds" <> '' AND "product_msds" = trim("product_msds"))),
 	"product_restricted"	INTEGER NOT NULL DEFAULT 0 CHECK ("product_restricted" IN (0, 1)),
 	"product_radioactive"	INTEGER NOT NULL DEFAULT 0 CHECK ("product_radioactive" IN (0, 1)),
-	"product_threed_formula"	TEXT,
-	"product_twod_formula"	TEXT,
-	"product_disposal_comment"	TEXT,
-	"product_remark"	TEXT,
-	"product_sheet"	TEXT,
+	"product_threed_formula"	TEXT CHECK ("product_threed_formula" IS NULL OR ("product_threed_formula" <> '' AND "product_threed_formula" = trim("product_threed_formula"))),
+	"product_twod_formula"	TEXT CHECK ("product_twod_formula" IS NULL OR ("product_twod_formula" <> '' AND "product_twod_formula" = trim("product_twod_formula"))),
+	"product_disposal_comment"	TEXT CHECK ("product_disposal_comment" IS NULL OR ("product_disposal_comment" <> '' AND "product_disposal_comment" = trim("product_disposal_comment"))),
+	"product_remark"	TEXT CHECK ("product_remark" IS NULL OR ("product_remark" <> '' AND "product_remark" = trim("product_remark"))),
+	"product_sheet"	TEXT CHECK ("product_sheet" IS NULL OR ("product_sheet" <> '' AND "product_sheet" = trim("product_sheet"))),
 	"product_concentration"	REAL CHECK ("product_concentration" >= 0),
 	"product_temperature"	REAL,
 	"product_molecular_weight"	REAL CHECK ("product_molecular_weight" > 0),
@@ -255,8 +265,8 @@ CREATE TABLE IF NOT EXISTS "product" (
 
 CREATE TABLE IF NOT EXISTS "store_location" (
 	"store_location_id"	INTEGER,
-	"store_location_name"	TEXT NOT NULL CHECK ("store_location_name" <> ''),
-	"store_location_color"	TEXT,
+	"store_location_name"	TEXT NOT NULL CHECK ("store_location_name" <> '' AND "store_location_name" = trim("store_location_name")),
+	"store_location_color"	TEXT CHECK ("store_location_color" IS NULL OR ("store_location_color" <> '' AND "store_location_color" = trim("store_location_color") AND "store_location_color" REGEXP '^#[0-9A-Fa-f]{6}$')),
 	"store_location_can_store"	INTEGER NOT NULL DEFAULT 0 CHECK ("store_location_can_store" IN (0, 1)),
 	"store_location_full_path"	TEXT,
 	"entity"	INTEGER NOT NULL,
@@ -275,10 +285,10 @@ CREATE TABLE IF NOT EXISTS "storage" (
 	"storage_opening_date"	INTEGER,
 	"storage_expiration_date"	INTEGER,
 	"storage_quantity"	REAL CHECK ("storage_quantity" >= 0),
-	"storage_barecode"	TEXT,
-	"storage_comment"	TEXT,
-	"storage_reference"	TEXT,
-	"storage_batch_number"	TEXT,
+	"storage_barecode"	TEXT CHECK ("storage_barecode" IS NULL OR ("storage_barecode" <> '' AND "storage_barecode" = trim("storage_barecode"))),
+	"storage_comment"	TEXT CHECK ("storage_comment" IS NULL OR ("storage_comment" <> '' AND "storage_comment" = trim("storage_comment"))),
+	"storage_reference"	TEXT CHECK ("storage_reference" IS NULL OR ("storage_reference" <> '' AND "storage_reference" = trim("storage_reference"))),
+	"storage_batch_number"	TEXT CHECK ("storage_batch_number" IS NULL OR ("storage_batch_number" <> '' AND "storage_batch_number" = trim("storage_batch_number"))),
 	"storage_to_destroy"	INTEGER NOT NULL DEFAULT 0 CHECK ("storage_to_destroy" IN (0, 1)),
 	"storage_archive"	INTEGER NOT NULL DEFAULT 0 CHECK ("storage_archive" IN (0, 1)),
 	"storage_qrcode"	BLOB,
@@ -467,6 +477,290 @@ WHEN NEW.store_location IS NOT OLD.store_location
 	AND (SELECT store_location_can_store FROM store_location WHERE store_location_id = NEW.store_location) = 0
 BEGIN
 	SELECT RAISE(ABORT, 'the store location can not store');
+END;
+
+-- The rules below are checked by chimitheque_types and the chimitheque_back
+-- handlers, and reported by sanitize for the rows saved before them.
+
+-- A unit of a storage or a product has the type of its value. A missing unit
+-- is left to the foreign keys.
+CREATE TRIGGER IF NOT EXISTS storage_unit_types_insert
+BEFORE INSERT ON storage
+BEGIN
+	SELECT RAISE(ABORT, 'unit_quantity must be a quantity unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_quantity) <> 'quantity';
+	SELECT RAISE(ABORT, 'unit_concentration must be a concentration unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_concentration) <> 'concentration';
+END;
+
+CREATE TRIGGER IF NOT EXISTS storage_unit_types_update
+BEFORE UPDATE OF unit_quantity, unit_concentration ON storage
+BEGIN
+	SELECT RAISE(ABORT, 'unit_quantity must be a quantity unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_quantity) <> 'quantity';
+	SELECT RAISE(ABORT, 'unit_concentration must be a concentration unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_concentration) <> 'concentration';
+END;
+
+CREATE TRIGGER IF NOT EXISTS product_unit_types_insert
+BEFORE INSERT ON product
+BEGIN
+	SELECT RAISE(ABORT, 'unit_molecular_weight must be a molecular weight unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_molecular_weight) <> 'molecular_weight';
+	SELECT RAISE(ABORT, 'unit_temperature must be a temperature unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_temperature) <> 'temperature';
+	SELECT RAISE(ABORT, 'unit_concentration must be a concentration unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_concentration) <> 'concentration';
+END;
+
+CREATE TRIGGER IF NOT EXISTS product_unit_types_update
+BEFORE UPDATE OF unit_molecular_weight, unit_temperature, unit_concentration ON product
+BEGIN
+	SELECT RAISE(ABORT, 'unit_molecular_weight must be a molecular weight unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_molecular_weight) <> 'molecular_weight';
+	SELECT RAISE(ABORT, 'unit_temperature must be a temperature unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_temperature) <> 'temperature';
+	SELECT RAISE(ABORT, 'unit_concentration must be a concentration unit')
+	WHERE (SELECT unit_type FROM unit WHERE unit_id = NEW.unit_concentration) <> 'concentration';
+END;
+
+-- The ancestors of each store location. A trigger can not hold a WITH clause:
+-- the triggers below read this view.
+CREATE VIEW IF NOT EXISTS store_location_ancestor (store_location_id, ancestor_id) AS
+WITH RECURSIVE ancestor (store_location_id, ancestor_id) AS (
+	SELECT store_location_id, store_location FROM store_location
+	WHERE store_location IS NOT NULL
+	UNION
+	SELECT ancestor.store_location_id, store_location.store_location FROM ancestor
+	JOIN store_location ON store_location.store_location_id = ancestor.ancestor_id
+	WHERE store_location.store_location IS NOT NULL
+)
+SELECT store_location_id, ancestor_id FROM ancestor;
+
+-- A store location stays in its entity, is in the entity of its parent, and
+-- not inside itself. A missing parent is left to the foreign keys.
+CREATE TRIGGER IF NOT EXISTS store_location_parent_insert
+BEFORE INSERT ON store_location
+WHEN NEW.store_location IS NOT NULL
+BEGIN
+	SELECT RAISE(ABORT, 'the parent store location must be in the same entity')
+	WHERE (SELECT entity FROM store_location WHERE store_location_id = NEW.store_location) <> NEW.entity;
+	SELECT RAISE(ABORT, 'the parent store location is inside this store location')
+	WHERE EXISTS (SELECT 1 FROM store_location_ancestor
+		WHERE store_location_id = NEW.store_location AND ancestor_id = NEW.store_location_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS store_location_parent_update
+BEFORE UPDATE OF store_location, entity ON store_location
+BEGIN
+	SELECT RAISE(ABORT, 'a store location can not be moved to another entity')
+	WHERE NEW.entity IS NOT OLD.entity;
+	SELECT RAISE(ABORT, 'the parent store location must be in the same entity')
+	WHERE (SELECT entity FROM store_location WHERE store_location_id = NEW.store_location) <> NEW.entity;
+	SELECT RAISE(ABORT, 'the parent store location is inside this store location')
+	WHERE EXISTS (SELECT 1 FROM store_location_ancestor
+		WHERE store_location_id = NEW.store_location AND ancestor_id = NEW.store_location_id);
+END;
+
+-- A history row, an earlier version of a storage, belongs to a current
+-- storage: a history row has no history row, and is not borrowed.
+CREATE TRIGGER IF NOT EXISTS storage_history_insert
+BEFORE INSERT ON storage
+WHEN NEW.storage IS NOT NULL
+BEGIN
+	SELECT RAISE(ABORT, 'a storage history row belongs to a current storage')
+	WHERE (SELECT storage FROM storage WHERE storage_id = NEW.storage) IS NOT NULL;
+END;
+
+CREATE TRIGGER IF NOT EXISTS storage_history_update
+BEFORE UPDATE OF storage ON storage
+WHEN NEW.storage IS NOT NULL
+BEGIN
+	SELECT RAISE(ABORT, 'a storage history row belongs to a current storage')
+	WHERE (SELECT storage FROM storage WHERE storage_id = NEW.storage) IS NOT NULL;
+	SELECT RAISE(ABORT, 'a storage with history rows can not be a history row')
+	WHERE EXISTS (SELECT 1 FROM storage WHERE storage = NEW.storage_id);
+	SELECT RAISE(ABORT, 'a storage history row can not be borrowed')
+	WHERE EXISTS (SELECT 1 FROM borrowing WHERE storage = NEW.storage_id);
+END;
+
+-- A storage is lent as it is now, not an earlier version, nor once archived,
+-- to a person of its entity (a member, or an admin). These are the rules of
+-- the lending: a borrowed storage can be archived or moved after, and its
+-- borrower leave the entity. A missing storage or store location is left to
+-- the foreign keys.
+CREATE TRIGGER IF NOT EXISTS borrowing_storage_insert
+BEFORE INSERT ON borrowing
+BEGIN
+	SELECT RAISE(ABORT, 'a storage history row can not be borrowed')
+	WHERE (SELECT storage FROM storage WHERE storage_id = NEW.storage) IS NOT NULL;
+	SELECT RAISE(ABORT, 'an archived storage can not be borrowed')
+	WHERE (SELECT storage_archive FROM storage WHERE storage_id = NEW.storage) = 1;
+	SELECT RAISE(ABORT, 'the borrower is not a person of the entity of the storage')
+	WHERE NOT EXISTS (SELECT 1 FROM admin WHERE admin_person_id = NEW.borrower)
+		AND NOT EXISTS (SELECT 1 FROM personentities
+			WHERE personentities_person_id = NEW.borrower
+				AND personentities_entity_id = (SELECT store_location.entity FROM storage
+					JOIN store_location ON store_location.store_location_id = storage.store_location
+					WHERE storage.storage_id = NEW.storage))
+		AND EXISTS (SELECT 1 FROM storage
+			JOIN store_location ON store_location.store_location_id = storage.store_location
+			WHERE storage.storage_id = NEW.storage);
+END;
+
+CREATE TRIGGER IF NOT EXISTS borrowing_storage_update
+BEFORE UPDATE OF storage, borrower ON borrowing
+BEGIN
+	SELECT RAISE(ABORT, 'a storage history row can not be borrowed')
+	WHERE (SELECT storage FROM storage WHERE storage_id = NEW.storage) IS NOT NULL;
+	SELECT RAISE(ABORT, 'an archived storage can not be borrowed')
+	WHERE (SELECT storage_archive FROM storage WHERE storage_id = NEW.storage) = 1;
+	SELECT RAISE(ABORT, 'the borrower is not a person of the entity of the storage')
+	WHERE NOT EXISTS (SELECT 1 FROM admin WHERE admin_person_id = NEW.borrower)
+		AND NOT EXISTS (SELECT 1 FROM personentities
+			WHERE personentities_person_id = NEW.borrower
+				AND personentities_entity_id = (SELECT store_location.entity FROM storage
+					JOIN store_location ON store_location.store_location_id = storage.store_location
+					WHERE storage.storage_id = NEW.storage))
+		AND EXISTS (SELECT 1 FROM storage
+			JOIN store_location ON store_location.store_location_id = storage.store_location
+			WHERE storage.storage_id = NEW.storage);
+END;
+
+-- The roles of the people: an admin has no entity, manages no entity and has
+-- no permission, and can not be deleted; a manager is a member of the entities
+-- they manage, and only has storages permissions, on the entities they do not
+-- manage; a person has no permission outside their entities. The rows deleted
+-- with their person (ON DELETE CASCADE) are not checked.
+CREATE TRIGGER IF NOT EXISTS admin_insert
+BEFORE INSERT ON admin
+BEGIN
+	SELECT RAISE(ABORT, 'an admin has no entity: their rights come from their role')
+	WHERE EXISTS (SELECT 1 FROM personentities WHERE personentities_person_id = NEW.admin_person_id);
+	SELECT RAISE(ABORT, 'an admin can not be the manager of an entity')
+	WHERE EXISTS (SELECT 1 FROM entitypeople WHERE entitypeople_person_id = NEW.admin_person_id);
+	SELECT RAISE(ABORT, 'an admin has no permission: their rights come from their role')
+	WHERE EXISTS (SELECT 1 FROM permission WHERE person = NEW.admin_person_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS admin_update
+BEFORE UPDATE ON admin
+BEGIN
+	SELECT RAISE(ABORT, 'an admin has no entity: their rights come from their role')
+	WHERE EXISTS (SELECT 1 FROM personentities WHERE personentities_person_id = NEW.admin_person_id);
+	SELECT RAISE(ABORT, 'an admin can not be the manager of an entity')
+	WHERE EXISTS (SELECT 1 FROM entitypeople WHERE entitypeople_person_id = NEW.admin_person_id);
+	SELECT RAISE(ABORT, 'an admin has no permission: their rights come from their role')
+	WHERE EXISTS (SELECT 1 FROM permission WHERE person = NEW.admin_person_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS person_admin_delete
+BEFORE DELETE ON person
+BEGIN
+	SELECT RAISE(ABORT, 'an admin can not be deleted')
+	WHERE EXISTS (SELECT 1 FROM admin WHERE admin_person_id = OLD.person_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS personentities_insert
+BEFORE INSERT ON personentities
+BEGIN
+	SELECT RAISE(ABORT, 'an admin has no entity: their rights come from their role')
+	WHERE EXISTS (SELECT 1 FROM admin WHERE admin_person_id = NEW.personentities_person_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS personentities_update
+BEFORE UPDATE ON personentities
+BEGIN
+	SELECT RAISE(ABORT, 'an admin has no entity: their rights come from their role')
+	WHERE EXISTS (SELECT 1 FROM admin WHERE admin_person_id = NEW.personentities_person_id);
+	SELECT RAISE(ABORT, 'a manager is a member of the entities they manage')
+	WHERE EXISTS (SELECT 1 FROM entitypeople
+		WHERE entitypeople_person_id = OLD.personentities_person_id
+			AND entitypeople_entity_id = OLD.personentities_entity_id);
+	SELECT RAISE(ABORT, 'a person has no permission outside their entities')
+	WHERE EXISTS (SELECT 1 FROM permission
+		WHERE person = OLD.personentities_person_id
+			AND (permission_entity = OLD.personentities_entity_id
+				OR (permission_entity IS NULL AND NOT EXISTS (SELECT 1 FROM personentities
+					WHERE personentities_person_id = OLD.personentities_person_id
+						AND personentities_entity_id <> OLD.personentities_entity_id))));
+END;
+
+CREATE TRIGGER IF NOT EXISTS personentities_delete
+BEFORE DELETE ON personentities
+WHEN EXISTS (SELECT 1 FROM person WHERE person_id = OLD.personentities_person_id)
+BEGIN
+	SELECT RAISE(ABORT, 'a manager is a member of the entities they manage')
+	WHERE EXISTS (SELECT 1 FROM entitypeople
+		WHERE entitypeople_person_id = OLD.personentities_person_id
+			AND entitypeople_entity_id = OLD.personentities_entity_id);
+	SELECT RAISE(ABORT, 'a person has no permission outside their entities')
+	WHERE EXISTS (SELECT 1 FROM permission
+		WHERE person = OLD.personentities_person_id
+			AND (permission_entity = OLD.personentities_entity_id
+				OR (permission_entity IS NULL AND NOT EXISTS (SELECT 1 FROM personentities
+					WHERE personentities_person_id = OLD.personentities_person_id
+						AND personentities_entity_id <> OLD.personentities_entity_id))));
+END;
+
+CREATE TRIGGER IF NOT EXISTS entitypeople_insert
+BEFORE INSERT ON entitypeople
+BEGIN
+	SELECT RAISE(ABORT, 'an admin can not be the manager of an entity')
+	WHERE EXISTS (SELECT 1 FROM admin WHERE admin_person_id = NEW.entitypeople_person_id);
+	SELECT RAISE(ABORT, 'a manager is a member of the entities they manage')
+	WHERE NOT EXISTS (SELECT 1 FROM personentities
+		WHERE personentities_person_id = NEW.entitypeople_person_id
+			AND personentities_entity_id = NEW.entitypeople_entity_id);
+	SELECT RAISE(ABORT, 'a manager only has storages permissions, on the entities they do not manage')
+	WHERE EXISTS (SELECT 1 FROM permission
+		WHERE person = NEW.entitypeople_person_id
+			AND (permission_entity IS NULL OR permission_entity = NEW.entitypeople_entity_id));
+END;
+
+CREATE TRIGGER IF NOT EXISTS entitypeople_update
+BEFORE UPDATE ON entitypeople
+BEGIN
+	SELECT RAISE(ABORT, 'an admin can not be the manager of an entity')
+	WHERE EXISTS (SELECT 1 FROM admin WHERE admin_person_id = NEW.entitypeople_person_id);
+	SELECT RAISE(ABORT, 'a manager is a member of the entities they manage')
+	WHERE NOT EXISTS (SELECT 1 FROM personentities
+		WHERE personentities_person_id = NEW.entitypeople_person_id
+			AND personentities_entity_id = NEW.entitypeople_entity_id);
+	SELECT RAISE(ABORT, 'a manager only has storages permissions, on the entities they do not manage')
+	WHERE EXISTS (SELECT 1 FROM permission
+		WHERE person = NEW.entitypeople_person_id
+			AND (permission_entity IS NULL OR permission_entity = NEW.entitypeople_entity_id));
+END;
+
+CREATE TRIGGER IF NOT EXISTS permission_insert
+BEFORE INSERT ON permission
+BEGIN
+	SELECT RAISE(ABORT, 'an admin has no permission: their rights come from their role')
+	WHERE EXISTS (SELECT 1 FROM admin WHERE admin_person_id = NEW.person);
+	SELECT RAISE(ABORT, 'a manager only has storages permissions, on the entities they do not manage')
+	WHERE EXISTS (SELECT 1 FROM entitypeople
+		WHERE entitypeople_person_id = NEW.person
+			AND (NEW.permission_entity IS NULL OR entitypeople_entity_id = NEW.permission_entity));
+	SELECT RAISE(ABORT, 'a person has no permission outside their entities')
+	WHERE NOT EXISTS (SELECT 1 FROM personentities
+		WHERE personentities_person_id = NEW.person
+			AND (NEW.permission_entity IS NULL OR personentities_entity_id = NEW.permission_entity));
+END;
+
+CREATE TRIGGER IF NOT EXISTS permission_update
+BEFORE UPDATE ON permission
+BEGIN
+	SELECT RAISE(ABORT, 'an admin has no permission: their rights come from their role')
+	WHERE EXISTS (SELECT 1 FROM admin WHERE admin_person_id = NEW.person);
+	SELECT RAISE(ABORT, 'a manager only has storages permissions, on the entities they do not manage')
+	WHERE EXISTS (SELECT 1 FROM entitypeople
+		WHERE entitypeople_person_id = NEW.person
+			AND (NEW.permission_entity IS NULL OR entitypeople_entity_id = NEW.permission_entity));
+	SELECT RAISE(ABORT, 'a person has no permission outside their entities')
+	WHERE NOT EXISTS (SELECT 1 FROM personentities
+		WHERE personentities_person_id = NEW.person
+			AND (NEW.permission_entity IS NULL OR personentities_entity_id = NEW.permission_entity));
 END;
 
 COMMIT;

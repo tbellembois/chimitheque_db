@@ -777,6 +777,14 @@ pub fn sanitize(
     // role.
     fix_rows(
         &tx,
+        "an admin has no permission",
+        "DELETE FROM permission
+         WHERE person IN (SELECT admin_person_id FROM admin)
+         RETURNING 'person ' || person || ', ' || permission_name || ' ' || permission_item || ' ' || IFNULL(permission_entity, '')",
+    )?;
+
+    fix_rows(
+        &tx,
         "an admin manages no entity",
         "DELETE FROM entitypeople
          WHERE entitypeople_person_id IN (SELECT admin_person_id FROM admin)
@@ -789,14 +797,6 @@ pub fn sanitize(
          WHERE personentities_person_id IN (SELECT admin_person_id FROM admin)
          RETURNING 'person ' || personentities_person_id || ', entity ' || personentities_entity_id",
     )?;
-    fix_rows(
-        &tx,
-        "an admin has no permission",
-        "DELETE FROM permission
-         WHERE person IN (SELECT admin_person_id FROM admin)
-         RETURNING 'person ' || person || ', ' || permission_name || ' ' || permission_item || ' ' || IFNULL(permission_entity, '')",
-    )?;
-
     // A manager is a member of the entities they manage, and has no permission
     // on the products nor on the storages of those entities: their role gives
     // them.
@@ -1227,10 +1227,22 @@ pub fn populate_db_with_base_data(
         "INSERT OR IGNORE INTO person (person_id, person_email) VALUES (1, 'admin@chimitheque.fr')",
         (),
     )?;
-    tx.execute(
-        "INSERT OR IGNORE INTO admin (admin_person_id) VALUES (1)",
-        (),
+    // Person 1 is an admin: made one again if needed, without the entities
+    // and permissions an admin can not have. The trigger checking a new admin
+    // runs before a conflict is ignored: nothing is inserted if it is one.
+    let is_admin: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM admin WHERE admin_person_id = 1)",
+        [],
+        |row| row.get(0),
     )?;
+    if !is_admin {
+        tx.execute_batch(
+            "DELETE FROM permission WHERE person = 1;
+             DELETE FROM entitypeople WHERE entitypeople_person_id = 1;
+             DELETE FROM personentities WHERE personentities_person_id = 1;
+             INSERT INTO admin (admin_person_id) VALUES (1);",
+        )?;
+    }
 
     info!("- adding GHS statements");
     update_ghs_statements(&tx)?;

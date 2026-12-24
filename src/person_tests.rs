@@ -253,6 +253,32 @@ mod tests {
     }
 
     #[test]
+    fn test_create_update_person_keeps_the_memberships_of_the_managed_entities() {
+        let mut db = init_test_with_fixture();
+
+        // chemistry.manager, saved without Chemistry (1), which they manage:
+        // they stay a member of it.
+        let person = PersonStruct {
+            person_id: Some(CHEMISTRY_MANAGER),
+            person_email: "chemistry.manager@example.com".to_string(),
+            entities: Some(vec![]),
+            ..Default::default()
+        };
+        create_update_person(&mut db, person).unwrap();
+
+        let entity_ids: Vec<u64> = db
+            .prepare(
+                "SELECT personentities_entity_id FROM personentities WHERE personentities_person_id = ?1",
+            )
+            .unwrap()
+            .query_map([CHEMISTRY_MANAGER], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(entity_ids, [1]);
+    }
+
+    #[test]
     fn test_set_and_unset_person_manager() {
         let mut db = init_test_with_fixture();
 

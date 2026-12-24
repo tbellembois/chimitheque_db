@@ -90,11 +90,11 @@ mod tests {
             );
         }
 
-        // Without an entity any more, no product.
-        db.execute(
-            "DELETE FROM personentities WHERE personentities_person_id = ?1",
-            [PRODUCT_EDITOR],
-        )
+        // Without an entity any more, and so without permission, no product.
+        db.execute_batch(&format!(
+            "DELETE FROM permission WHERE person = {PRODUCT_EDITOR};
+             DELETE FROM personentities WHERE personentities_person_id = {PRODUCT_EDITOR};"
+        ))
         .unwrap();
         assert_eq!(
             product_ids(&db, RequestFilter::default(), PRODUCT_EDITOR),

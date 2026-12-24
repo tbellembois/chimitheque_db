@@ -199,7 +199,7 @@ mod tests {
 
         // The admin, before the first entity is created.
         db.execute_batch(
-            "DELETE FROM personentities; DELETE FROM entitypeople; DELETE FROM permission;
+            "DELETE FROM permission; DELETE FROM entitypeople; DELETE FROM personentities;
              DELETE FROM storage; DELETE FROM store_location; DELETE FROM entity;",
         )
         .unwrap();
@@ -214,12 +214,14 @@ mod tests {
     fn test_manager_not_member_belongs_to_entity() {
         let db = crate::test_utils::init_test_with_fixture();
 
-        // A manager who is not a member any more still belongs to the entity.
-        db.execute(
-            "DELETE FROM personentities WHERE personentities_person_id = ?1",
-            [CHEMISTRY_MANAGER],
-        )
-        .unwrap();
+        // A manager who is not a member any more, saved before the rules of
+        // the schema, still belongs to the entity.
+        crate::test_utils::execute_before_the_rules(
+            &db,
+            &format!(
+                "DELETE FROM personentities WHERE personentities_person_id = {CHEMISTRY_MANAGER}"
+            ),
+        );
         assert!(person_belongs_to_entity(&db, CHEMISTRY_MANAGER, Some(1)).unwrap());
     }
 }

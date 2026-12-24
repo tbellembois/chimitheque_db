@@ -6,7 +6,8 @@ use chimitheque_types::{
 use log::debug;
 use rusqlite::{Connection, Row, Transaction};
 use sea_query::{
-    Alias, Expr, ExprTrait, Iden, JoinType, Order, Query, SimpleExpr, SqliteQueryBuilder,
+    Alias, Expr, ExprTrait, Iden, JoinType, OnConflict, Order, Query, SimpleExpr,
+    SqliteQueryBuilder,
 };
 use sea_query_rusqlite::{RusqliteBinder, RusqliteValues};
 use serde::Serialize;
@@ -427,14 +428,6 @@ fn create_update_person_permissions(
     db_transaction: &Transaction,
     person: &PersonStruct,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // Lazily deleting former permissions.
-    let (delete_sql, delete_values) = Query::delete()
-        .from_table(Permission::Table)
-        .and_where(Expr::col(Permission::Person).eq(person.person_id))
-        .build_rusqlite(SqliteQueryBuilder);
-
-    _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
-
     // Inserting permissions: the rights given by the roles (admin, manager,
     // member) are not stored.
     for perm in person.permissions.iter().flatten() {
@@ -471,15 +464,32 @@ fn create_update_person_membership(
     db_transaction: &Transaction,
     person: &PersonStruct,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // Lazily deleting former membership.
+    // Deleting the former memberships, but the ones of the entities the person
+    // manages: a manager is a member of the entities they manage.
+    let entity_ids: Vec<u64> = person
+        .entities
+        .iter()
+        .flatten()
+        .filter_map(|entity| entity.entity_id)
+        .collect();
     let (delete_sql, delete_values) = Query::delete()
         .from_table(Personentities::Table)
         .and_where(Expr::col(Personentities::PersonentitiesPersonId).eq(person.person_id))
+        .and_where(Expr::col(Personentities::PersonentitiesEntityId).is_not_in(entity_ids))
+        .and_where(
+            Expr::col(Personentities::PersonentitiesEntityId).not_in_subquery(
+                Query::select()
+                    .column(Entitypeople::EntitypeopleEntityId)
+                    .from(Entitypeople::Table)
+                    .and_where(Expr::col(Entitypeople::EntitypeoplePersonId).eq(person.person_id))
+                    .to_owned(),
+            ),
+        )
         .build_rusqlite(SqliteQueryBuilder);
 
     _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
-    // Inserting new membership.
+    // Inserting the new memberships.
     if let Some(entities) = &person.entities {
         for entity in entities {
             let mut values: Vec<SimpleExpr> = vec![];
@@ -491,10 +501,19 @@ fn create_update_person_membership(
             values.push(person.person_id.into());
             values.push(entity.entity_id.into());
 
+            // The memberships kept are not inserted again.
             let (sql_query, sql_values) = Query::insert()
                 .into_table(Personentities::Table)
                 .columns(columns)
                 .values(values)?
+                .on_conflict(
+                    OnConflict::columns([
+                        Personentities::PersonentitiesPersonId,
+                        Personentities::PersonentitiesEntityId,
+                    ])
+                    .do_nothing()
+                    .to_owned(),
+                )
                 .build_rusqlite(SqliteQueryBuilder);
 
             debug!("sql_query: {}", sql_query.as_str());
@@ -561,8 +580,16 @@ pub fn create_update_person(
 
     debug!("last_insert_update_id: {last_insert_update_id}");
 
-    create_update_person_permissions(&db_transaction, &person)?;
+    // The former permissions are deleted before the memberships change, and
+    // the new ones inserted after: a person has no permission outside their
+    // entities.
+    let (delete_sql, delete_values) = Query::delete()
+        .from_table(Permission::Table)
+        .and_where(Expr::col(Permission::Person).eq(person.person_id))
+        .build_rusqlite(SqliteQueryBuilder);
+    _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
     create_update_person_membership(&db_transaction, &person)?;
+    create_update_person_permissions(&db_transaction, &person)?;
 
     db_transaction.commit()?;
 
@@ -603,6 +630,13 @@ pub fn set_person_manager(
     if is_person_manager(db_transaction, person_id, entity_id)? {
         return Ok(());
     }
+
+    // A manager has no permission on the products, nor on their entity.
+    db_transaction.execute(
+        "DELETE FROM permission WHERE person = ?1
+         AND (permission_entity IS NULL OR permission_entity = ?2)",
+        [person_id, entity_id],
+    )?;
 
     // Adding the manager to the entity.
     if !is_person_member_of(db_transaction, person_id, entity_id)? {
@@ -648,13 +682,6 @@ pub fn set_person_manager(
 
     _ = db_transaction.execute(&sql_query, &*sql_values.as_params())?;
 
-    // A manager has no permission on the products, nor on their entity.
-    db_transaction.execute(
-        "DELETE FROM permission WHERE person = ?1
-         AND (permission_entity IS NULL OR permission_entity = ?2)",
-        [person_id, entity_id],
-    )?;
-
     Ok(())
 }
 
@@ -687,18 +714,20 @@ pub fn set_person_admin(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("set_person_admin: {person_id:#?}");
 
+    // The permissions, managed entities and memberships go first: an admin has
+    // none.
     let db_transaction = db_connection.transaction()?;
+    db_transaction.execute("DELETE FROM permission WHERE person = ?1", [person_id])?;
     db_transaction.execute(
-        "INSERT OR IGNORE INTO admin (admin_person_id) VALUES (?1)",
+        "DELETE FROM entitypeople WHERE entitypeople_person_id = ?1",
         [person_id],
     )?;
-    db_transaction.execute("DELETE FROM permission WHERE person = ?1", [person_id])?;
     db_transaction.execute(
         "DELETE FROM personentities WHERE personentities_person_id = ?1",
         [person_id],
     )?;
     db_transaction.execute(
-        "DELETE FROM entitypeople WHERE entitypeople_person_id = ?1",
+        "INSERT OR IGNORE INTO admin (admin_person_id) VALUES (?1)",
         [person_id],
     )?;
     db_transaction.commit()?;

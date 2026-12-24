@@ -352,9 +352,11 @@ mod tests {
     #[test]
     fn test_delete_entity_after_removing_members() {
         let mut db = crate::test_utils::init_test_with_fixture();
-        db.execute(
-            "DELETE FROM personentities WHERE personentities_entity_id = 3",
-            [],
+        // Its managers and the permissions on it go before its members.
+        db.execute_batch(
+            "DELETE FROM permission WHERE permission_entity = 3;
+             DELETE FROM entitypeople WHERE entitypeople_entity_id = 3;
+             DELETE FROM personentities WHERE personentities_entity_id = 3;",
         )
         .unwrap();
 

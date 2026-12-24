@@ -37,19 +37,27 @@ mod tests {
         db
     }
 
-    // Gives new.user (6) only the given permissions, as (name, item, entity)
-    // tuples.
+    // Gives new.user (6), who has no entity, only the given permissions, as
+    // (name, item, entity) tuples: saved before the rules of the schema, which
+    // refuse them now.
     fn set_permissions(db: &Connection, permissions: &[(&str, &str, Option<u64>)]) {
-        db.execute("DELETE FROM permission WHERE person = 6", [])
-            .unwrap();
-        for (name, item, entity) in permissions {
-            db.execute(
-                "INSERT INTO permission (person, permission_name, permission_item, permission_entity)
-                 VALUES (6, ?1, ?2, ?3)",
-                (name, item, entity),
-            )
-            .unwrap();
-        }
+        let inserts: Vec<String> = permissions
+            .iter()
+            .map(|(name, item, entity)| {
+                let entity = entity.map_or("NULL".to_string(), |entity| entity.to_string());
+                format!(
+                    "INSERT INTO permission (person, permission_name, permission_item, permission_entity)
+                     VALUES (6, '{name}', '{item}', {entity});"
+                )
+            })
+            .collect();
+        crate::test_utils::execute_before_the_rules(
+            db,
+            &format!(
+                "DELETE FROM permission WHERE person = 6; {}",
+                inserts.join(" ")
+            ),
+        );
     }
 
     // The stock lines as (store location, unit label, quantity) tuples, sorted.
@@ -212,8 +220,10 @@ mod tests {
 
         // An admin, with permissions on Chemistry and Biology: each storage is
         // counted once.
-        db.execute("INSERT INTO admin (admin_person_id) VALUES (6)", [])
-            .unwrap();
+        crate::test_utils::execute_before_the_rules(
+            &db,
+            "INSERT INTO admin (admin_person_id) VALUES (6)",
+        );
         set_permissions(
             &db,
             &[("w", "storages", Some(1)), ("r", "storages", Some(2))],

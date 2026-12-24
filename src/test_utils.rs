@@ -25,6 +25,34 @@ pub fn init_test() -> Connection {
     db_connection
 }
 
+/// Runs `sql` as in a database saved before the rules of the schema, to test
+/// the rows the rules refuse now: the triggers dropped and the CHECK
+/// constraints ignored, then restored.
+pub fn execute_before_the_rules(db_connection: &Connection, sql: &str) {
+    let triggers: Vec<String> = db_connection
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for trigger in triggers {
+        db_connection
+            .execute_batch(&format!("DROP TRIGGER \"{trigger}\""))
+            .unwrap();
+    }
+    db_connection
+        .execute_batch("PRAGMA ignore_check_constraints = ON")
+        .unwrap();
+    db_connection.execute_batch(sql).unwrap();
+    db_connection
+        .execute_batch("PRAGMA ignore_check_constraints = OFF")
+        .unwrap();
+    db_connection
+        .execute_batch(include_str!("resources/shema.sql"))
+        .unwrap();
+}
+
 /// The people of the test fixture (`resources/test_fixture.sql`), by profile.
 pub mod profiles {
     /// The admin, in the `admin` table.
