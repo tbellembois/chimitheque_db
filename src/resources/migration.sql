@@ -1,8 +1,8 @@
 ATTACH DATABASE './storage.db' as 'Y';
 
 -- The REGEXP checks of the schema run in this file, in the sqlite3 command line
--- tool: the regex0 extension is loaded (see README.md), and trusted in the
--- schema.
+-- tool: the sqlean regexp extension is loaded (.load src/extensions/regexp.so,
+-- see README.md), and trusted in the schema.
 PRAGMA trusted_schema = ON;
 
 PRAGMA foreign_keys=off;

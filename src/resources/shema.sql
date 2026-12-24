@@ -4,7 +4,8 @@ BEGIN TRANSACTION;
 -- or not empty and trimmed, as chimitheque_types saves them. The formats
 -- (CAS and CE numbers, GHS references, CMR codes, colors, InChI and InChIKey)
 -- are checked with REGEXP: open the database with the regexp function
--- registered (init::register_regex_functions), or the regex0 extension loaded.
+-- registered (init::register_regex_functions), or the sqlean regexp extension
+-- loaded (src/extensions/regexp.so) in the sqlite3 command line tool.
 -- The check digits of the CAS and CE numbers are checked by chimitheque_types
 -- only.
 
