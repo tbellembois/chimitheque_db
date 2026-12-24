@@ -64,6 +64,8 @@ pub mod productsynonyms;
 pub mod producttags;
 pub mod pubchemproduct;
 pub mod reference;
+/// The regex SQL functions: `regexp` and `regex_capture`.
+pub mod regex;
 /// Generic functions for the types with only an id and a text.
 pub mod searchable;
 /// GHS signal words.
