@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS "ce_number" (
 	PRIMARY KEY("ce_number_id")
 ) STRICT;
 
--- defined in ../define.rs CATEGORIES
+-- defined in chimitheque_defines: CATEGORIES
 CREATE TABLE IF NOT EXISTS "category" (
 	"category_id"	INTEGER,
 	"category_label"	TEXT NOT NULL UNIQUE CHECK ("category_label" <> '' AND "category_label" = trim("category_label")),
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS "category" (
 ) STRICT;
 
 
--- defined in ../define.rs CLASSES_OF_COMPOUNDS
+-- defined in chimitheque_defines: CLASSES_OF_COMPOUNDS
 CREATE TABLE IF NOT EXISTS "class_of_compound" (
 	"class_of_compound_id"	INTEGER,
 	"class_of_compound_label"	TEXT NOT NULL UNIQUE CHECK ("class_of_compound_label" <> '' AND "class_of_compound_label" = trim("class_of_compound_label")),
@@ -96,35 +96,35 @@ CREATE TABLE IF NOT EXISTS "precautionary_statement" (
 	PRIMARY KEY("precautionary_statement_id")
 ) STRICT;
 
--- defined in ../define.rs PHYSICAL_STATES
+-- defined in chimitheque_defines: PHYSICAL_STATES
 CREATE TABLE IF NOT EXISTS "physical_state" (
 	"physical_state_id"	INTEGER,
 	"physical_state_label"	TEXT NOT NULL UNIQUE CHECK ("physical_state_label" <> '' AND "physical_state_label" = trim("physical_state_label")),
 	PRIMARY KEY("physical_state_id")
 ) STRICT;
 
--- defined in ../define.rs SIGNAL_WORDS
+-- defined in chimitheque_defines: SIGNAL_WORDS
 CREATE TABLE IF NOT EXISTS "signal_word" (
 	"signal_word_id"	INTEGER,
 	"signal_word_label"	TEXT NOT NULL UNIQUE CHECK ("signal_word_label" <> '' AND "signal_word_label" = trim("signal_word_label")),
 	PRIMARY KEY("signal_word_id")
 ) STRICT;
 
--- defined in ../define.rs SYMBOLS
+-- defined in chimitheque_defines: SYMBOLS
 CREATE TABLE IF NOT EXISTS "symbol" (
 	"symbol_id"	INTEGER,
 	"symbol_label"	TEXT NOT NULL UNIQUE CHECK ("symbol_label" <> '' AND "symbol_label" = trim("symbol_label")),
 	PRIMARY KEY("symbol_id")
 ) STRICT;
 
--- defined in ../define.rs TAGS
+-- defined in chimitheque_defines: TAGS
 CREATE TABLE IF NOT EXISTS "tag" (
 	"tag_id"	INTEGER,
 	"tag_label"	TEXT NOT NULL UNIQUE CHECK ("tag_label" <> '' AND "tag_label" = trim("tag_label")),
 	PRIMARY KEY("tag_id")
 ) STRICT;
 
--- defined in ../define.rs PRODUCERS
+-- defined in chimitheque_defines: PRODUCERS
 CREATE TABLE IF NOT EXISTS "producer" (
 	"producer_id"	INTEGER,
 	"producer_label"	TEXT NOT NULL UNIQUE CHECK ("producer_label" <> '' AND "producer_label" = trim("producer_label")),
@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS "producer_ref" (
 	FOREIGN KEY("producer") REFERENCES "producer"("producer_id") ON DELETE CASCADE
 ) STRICT;
 
--- defined in ../define.rs SUPPLIERS
+-- defined in chimitheque_defines: SUPPLIERS
 CREATE TABLE IF NOT EXISTS "supplier" (
 	"supplier_id"	INTEGER,
 	"supplier_label"	TEXT NOT NULL UNIQUE CHECK ("supplier_label" <> '' AND "supplier_label" = trim("supplier_label")),
@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS "name" (
 	PRIMARY KEY("name_id")
 ) STRICT;
 
--- defined in ../define.rs UNITS
+-- defined in chimitheque_defines: UNITS
 CREATE TABLE IF NOT EXISTS "unit" (
 	"unit_id"	INTEGER,
 	"unit_label"	TEXT NOT NULL UNIQUE CHECK ("unit_label" <> '' AND "unit_label" = trim("unit_label")),
@@ -279,8 +279,8 @@ CREATE TABLE IF NOT EXISTS "store_location" (
 
 CREATE TABLE IF NOT EXISTS "storage" (
 	"storage_id"	INTEGER,
-	"storage_creation_date"	INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
-	"storage_modification_date"	INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
+	"storage_creation_date"	INTEGER NOT NULL DEFAULT (unixepoch()),
+	"storage_modification_date"	INTEGER NOT NULL DEFAULT (unixepoch()),
 	"storage_entry_date"	INTEGER,
 	"storage_exit_date"	INTEGER,
 	"storage_opening_date"	INTEGER,
@@ -352,24 +352,24 @@ CREATE TABLE IF NOT EXISTS "productsupplierrefs" (
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "productsymbols" (
-	"productsymbols_product_id"	integer NOT NULL,
-	"productsymbols_symbol_id"	integer NOT NULL,
+	"productsymbols_product_id"	INTEGER NOT NULL,
+	"productsymbols_symbol_id"	INTEGER NOT NULL,
 	PRIMARY KEY("productsymbols_product_id","productsymbols_symbol_id"),
 	FOREIGN KEY("productsymbols_product_id") REFERENCES "product"("product_id") ON DELETE CASCADE,
 	FOREIGN KEY("productsymbols_symbol_id") REFERENCES "symbol"("symbol_id") ON DELETE CASCADE
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "productsynonyms" (
-	"productsynonyms_product_id"	integer NOT NULL,
-	"productsynonyms_name_id"	integer NOT NULL,
+	"productsynonyms_product_id"	INTEGER NOT NULL,
+	"productsynonyms_name_id"	INTEGER NOT NULL,
 	PRIMARY KEY("productsynonyms_product_id","productsynonyms_name_id"),
 	FOREIGN KEY("productsynonyms_name_id") REFERENCES "name"("name_id") ON DELETE CASCADE,
 	FOREIGN KEY("productsynonyms_product_id") REFERENCES "product"("product_id") ON DELETE CASCADE
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS "producttags" (
-	"producttags_product_id"	integer NOT NULL,
-	"producttags_tag_id"	integer NOT NULL,
+	"producttags_product_id"	INTEGER NOT NULL,
+	"producttags_tag_id"	INTEGER NOT NULL,
 	PRIMARY KEY("producttags_product_id","producttags_tag_id"),
 	FOREIGN KEY("producttags_product_id") REFERENCES "product"("product_id") ON DELETE CASCADE,
 	FOREIGN KEY("producttags_tag_id") REFERENCES "tag"("tag_id") ON DELETE CASCADE
@@ -377,8 +377,8 @@ CREATE TABLE IF NOT EXISTS "producttags" (
 
 -- entities managers
 CREATE TABLE IF NOT EXISTS "entitypeople" (
-	"entitypeople_entity_id"	integer NOT NULL,
-	"entitypeople_person_id"	integer NOT NULL,
+	"entitypeople_entity_id"	INTEGER NOT NULL,
+	"entitypeople_person_id"	INTEGER NOT NULL,
 	PRIMARY KEY("entitypeople_entity_id","entitypeople_person_id"),
 	FOREIGN KEY("entitypeople_entity_id") REFERENCES "entity"("entity_id") ON DELETE CASCADE,
 	FOREIGN KEY("entitypeople_person_id") REFERENCES "person"("person_id") ON DELETE CASCADE
@@ -386,8 +386,8 @@ CREATE TABLE IF NOT EXISTS "entitypeople" (
 
 -- entities person belongs to
 CREATE TABLE IF NOT EXISTS "personentities" (
-	"personentities_person_id"	integer NOT NULL,
-	"personentities_entity_id"	integer NOT NULL,
+	"personentities_person_id"	INTEGER NOT NULL,
+	"personentities_entity_id"	INTEGER NOT NULL,
 	PRIMARY KEY("personentities_person_id","personentities_entity_id"),
 	-- No ON DELETE CASCADE: an entity can not be deleted while it has members.
 	FOREIGN KEY("personentities_entity_id") REFERENCES "entity"("entity_id"),
