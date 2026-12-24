@@ -401,7 +401,12 @@ CREATE TABLE IF NOT EXISTS "personentities" (
 -- columns of a composite key), so they are not indexed again here.
 -- create_tables runs at each startup: every statement must be idempotent.
 
+-- The storage is UNIQUE: this index covers the person.
 CREATE INDEX IF NOT EXISTS idx_borrowing ON borrowing (person, storage);
+CREATE INDEX IF NOT EXISTS idx_borrowing_borrower ON borrowing (borrower);
+
+-- bookmarks: the UNIQUE constraint covers (person, product)
+CREATE INDEX IF NOT EXISTS idx_bookmark_product ON bookmark (product);
 
 -- products one to one
 CREATE INDEX IF NOT EXISTS idx_product_cas_number ON product (cas_number);
@@ -409,7 +414,6 @@ CREATE INDEX IF NOT EXISTS idx_product_ce_number ON product (ce_number);
 CREATE INDEX IF NOT EXISTS idx_product_empirical_formula ON product (empirical_formula);
 CREATE INDEX IF NOT EXISTS idx_product_linear_formula ON product (linear_formula);
 CREATE INDEX IF NOT EXISTS idx_product_name ON product (name);
-CREATE INDEX IF NOT EXISTS idx_product_type ON product (product_type);
 CREATE INDEX IF NOT EXISTS idx_product_person ON product (person);
 CREATE INDEX IF NOT EXISTS idx_product_category ON product (category);
 CREATE INDEX IF NOT EXISTS idx_product_producer_ref ON product (producer_ref);
@@ -417,6 +421,7 @@ CREATE INDEX IF NOT EXISTS idx_product_signal_word ON product (signal_word);
 CREATE INDEX IF NOT EXISTS idx_product_unit_temperature ON product (unit_temperature);
 CREATE INDEX IF NOT EXISTS idx_product_unit_molecular_weight ON product (unit_molecular_weight);
 CREATE INDEX IF NOT EXISTS idx_product_unit_concentration ON product (unit_concentration);
+CREATE INDEX IF NOT EXISTS idx_product_physical_state ON product (physical_state);
 
 -- products one to many: the primary key covers (product, item), these cover (item, product)
 CREATE INDEX IF NOT EXISTS idx_producttags_tag_reverse ON producttags (producttags_tag_id, producttags_product_id);
@@ -430,10 +435,8 @@ CREATE INDEX IF NOT EXISTS idx_productclassesofcompounds_coc ON productclassesof
 -- permissions
 -- One row per (person, item, entity): w includes r. A NULL entity (the
 -- products) counts as one value, which a plain UNIQUE constraint would not do.
+-- It covers the permissions of a person on an item too.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_unique ON permission (person, permission_item, IFNULL(permission_entity, -1));
-CREATE INDEX IF NOT EXISTS idx_permission_fast ON permission (person, permission_item, permission_name);
-CREATE INDEX IF NOT EXISTS idx_permission_item ON permission (permission_item);
-CREATE INDEX IF NOT EXISTS idx_permission_name ON permission (permission_name);
 CREATE INDEX IF NOT EXISTS idx_permission_entity ON permission (permission_entity);
 
 -- store locations
@@ -447,7 +450,6 @@ CREATE INDEX IF NOT EXISTS idx_personentities_entity ON personentities (personen
 
 -- storages
 CREATE INDEX IF NOT EXISTS idx_storage ON storage (product);
-CREATE INDEX IF NOT EXISTS idx_storage_store_location ON storage (store_location);
 CREATE INDEX IF NOT EXISTS idx_storage_person ON storage (person);
 CREATE INDEX IF NOT EXISTS idx_storage_supplier ON storage (supplier);
 -- The history rows of a storage (storage = ?). Only the history rows are
@@ -460,6 +462,18 @@ CREATE INDEX IF NOT EXISTS idx_storage_storage_history ON storage (storage) WHER
 -- The current storages of a store location (storage IS NULL), read from the
 -- index only.
 CREATE INDEX IF NOT EXISTS idx_storage_store_location_storage ON storage (store_location, storage);
+
+-- The former indexes, dropped in the existing databases: the ones covered by
+-- another index (idx_storage_store_location by
+-- idx_storage_store_location_storage, idx_permission_fast by
+-- idx_permission_unique), and the ones of a column with a few values
+-- (idx_permission_item, idx_permission_name, idx_product_type), which SQLite
+-- may use instead of a more selective one.
+DROP INDEX IF EXISTS idx_storage_store_location;
+DROP INDEX IF EXISTS idx_permission_fast;
+DROP INDEX IF EXISTS idx_permission_item;
+DROP INDEX IF EXISTS idx_permission_name;
+DROP INDEX IF EXISTS idx_product_type;
 
 -- A new storage, or a storage moved, must be in a store location that can
 -- store: a store location that can not store any more keeps its storages. The
