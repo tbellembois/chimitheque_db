@@ -50,7 +50,17 @@ use crate::regex::register_regex_functions;
 #[must_use]
 pub fn connect_test() -> Connection {
     let db_connection = Connection::open_in_memory().unwrap();
-    reject_double_quoted_strings(&db_connection).unwrap();
+
+    // Reject the double-quoted strings: SQLite would read an unknown
+    // double-quoted column, e.g. of a table missing from a query, as a string,
+    // and silently return no row instead of an error.
+    db_connection
+        .set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, false)
+        .unwrap();
+    db_connection
+        .set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DDL, false)
+        .unwrap();
+
     register_regex_functions(&db_connection).unwrap();
 
     // As `connect`: a test breaking a foreign key fails as in production.
@@ -59,15 +69,6 @@ pub fn connect_test() -> Connection {
         .expect("Failed to enable foreign keys");
 
     db_connection
-}
-
-/// Rejects the double-quoted strings: SQLite would read an unknown
-/// double-quoted column, e.g. of a table missing from a query, as a string, and
-/// silently return no row instead of an error. The strings are single-quoted.
-fn reject_double_quoted_strings(db_connection: &Connection) -> Result<(), rusqlite::Error> {
-    db_connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, false)?;
-    db_connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DDL, false)?;
-    Ok(())
 }
 
 /// Opens or creates the database at `db_path`, registers the regex functions
@@ -80,7 +81,13 @@ pub fn connect(db_path: &str) -> Result<Connection, rusqlite::Error> {
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_FULL_MUTEX,
     )?;
-    reject_double_quoted_strings(&db_connection)?;
+
+    // Reject the double-quoted strings: SQLite would read an unknown
+    // double-quoted column, e.g. of a table missing from a query, as a string,
+    // and silently return no row instead of an error.
+    db_connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, false)?;
+    db_connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DDL, false)?;
+
     register_regex_functions(&db_connection)?;
 
     // Set journal mode to WAL and verify the change.
