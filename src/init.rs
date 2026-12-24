@@ -263,8 +263,10 @@ fn sanitize_table<T: Clone + std::fmt::Debug>(
             if !skip_errors {
                 return Err(format!("{table} {row_id}: {err}").into());
             }
-            // The values cleaned before the error are still saved.
-            error!("skipping error: {err} for {sanitized_row:?}");
+            // The invalid row is left unchanged: its values cleaned before the
+            // error can still be refused by the schema.
+            error!("skipping error: {err} for {table} {row_id}: {row:?}");
+            continue;
         }
 
         let changed: Vec<(&str, Value)> = written
@@ -455,8 +457,8 @@ macro_rules! sanitize_label_table {
 ///   inside itself, and a borrowed storage history row can not be fixed: they
 ///   are invalid rows.
 ///
-/// With `skip_errors`, an invalid row is logged, its values cleaned before
-/// the error are saved, and the next row is processed. Without, the first
+/// With `skip_errors`, an invalid row is logged and left unchanged, and the
+/// next row is processed. Without, the first
 /// invalid row stops the sanitization and nothing is saved.
 pub fn sanitize(
     db_connection: &mut Connection,

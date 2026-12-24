@@ -886,15 +886,15 @@ mod tests {
         assert!(sanitize(&mut db, false).is_err());
         assert_eq!(text(&db, name), Some(" ethyl alcohol ".to_string()));
 
-        // With skip_errors, the invalid row keeps its cleaned values, and the
-        // next rows are sanitized.
+        // With skip_errors, the invalid row is left unchanged, and the next
+        // rows are sanitized.
         sanitize(&mut db, true).unwrap();
         assert_eq!(
             text(
                 &db,
                 "SELECT cas_number_label FROM cas_number WHERE cas_number_label LIKE '%1-2-3%'"
             ),
-            Some("1-2-3".to_string())
+            Some(" 1-2-3 ".to_string())
         );
         assert_eq!(text(&db, name), Some("ETHYL ALCOHOL".to_string()));
     }
