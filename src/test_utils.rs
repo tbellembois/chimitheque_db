@@ -27,7 +27,8 @@ pub fn init_test() -> Connection {
 
 /// The rules of the data across rows, checked by `chimitheque_back` and not by
 /// the schema, each with the query of the rows that break it. The rules of the
-/// values are checked by `sanitize`. A store location that can not store, an
+/// values are checked by `chimitheque_types`; `chimitheque_migrate` checks
+/// both on the migrated data. A store location that can not store, an
 /// archived storage, or a borrower out of the entity of the storage are not
 /// rules of the stored data: they can happen after a storage or a borrowing.
 pub const RULES: [(&str, &str); 9] = [

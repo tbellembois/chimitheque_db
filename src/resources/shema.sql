@@ -6,8 +6,8 @@ BEGIN TRANSACTION;
 -- themselves. The other rules (formats, ranges, the roles of the people, the
 -- store locations tree, the storage history...) are checked by
 -- chimitheque_types and the chimitheque_back handlers, the only writer, in the
--- transaction of each request; and by migration.sql for the data of the
--- previous version.
+-- transaction of each request; and by chimitheque_migrate for the data of
+-- the previous version.
 
 CREATE TABLE IF NOT EXISTS "bookmark" (
 	"bookmark_id"	INTEGER,
