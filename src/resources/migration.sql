@@ -16,9 +16,10 @@ PRAGMA foreign_keys=off;
 -- first row. The people and the entities are never merged: they get their id
 -- as suffix.
 --
--- Formats: a CAS or CE number, a hazard or precautionary statement, of an
--- invalid format is not copied (its map gives no id): its products lose it. An
--- invalid optional value (CMR codes, color) becomes NULL.
+-- Formats: a CAS or CE number of an invalid format or check digit, a hazard or
+-- precautionary statement of an invalid format, is not copied (its map gives
+-- no id): its products lose it. An invalid optional value (CMR codes, color)
+-- becomes NULL.
 
 CREATE TEMP TABLE category_map AS
 SELECT category_id AS old_id,
@@ -30,11 +31,22 @@ SELECT classofcompound_id AS old_id,
 	MIN(classofcompound_id) OVER (PARTITION BY TRIM(classofcompound_label)) AS new_id
 FROM Y.classofcompound;
 
+-- A CE number: its 6 first digits, not all zeros, weighted 1 to 6 from the
+-- left, give the check digit modulo 11, as chimitheque_types checks it.
 CREATE TEMP TABLE ce_number_map AS
 SELECT cenumber_id AS old_id,
-	CASE WHEN COALESCE(TRIM(cenumber_label), '') REGEXP '^[0-9]{3}-[0-9]{3}-[0-9]$'
-		THEN MIN(cenumber_id) OVER (PARTITION BY TRIM(cenumber_label)) END AS new_id
-FROM Y.cenumber;
+	CASE WHEN label REGEXP '^[0-9]{3}-[0-9]{3}-[0-9]$'
+		AND CAST(substr(digits, 1, 6) AS INTEGER) > 0
+		AND (1 * substr(digits, 1, 1) + 2 * substr(digits, 2, 1) + 3 * substr(digits, 3, 1)
+			+ 4 * substr(digits, 4, 1) + 5 * substr(digits, 5, 1) + 6 * substr(digits, 6, 1)) % 11
+			= CAST(substr(digits, 7, 1) AS INTEGER)
+		THEN MIN(cenumber_id) OVER (PARTITION BY label) END AS new_id
+FROM (
+	SELECT cenumber_id,
+		COALESCE(TRIM(cenumber_label), '') AS label,
+		REPLACE(COALESCE(TRIM(cenumber_label), ''), '-', '') AS digits
+	FROM Y.cenumber
+);
 
 CREATE TEMP TABLE empirical_formula_map AS
 SELECT empiricalformula_id AS old_id,
@@ -104,11 +116,24 @@ FROM (
 
 -- A CAS number, a hazard or precautionary statement is merged with the ones of
 -- the same label or reference.
+-- A CAS number: its digits before the check digit, not all zeros, weighted 1
+-- to 9 from the right, give the check digit modulo 10, as chimitheque_types
+-- checks it. A digit before the first one (substr out of the text) counts as 0.
 CREATE TEMP TABLE cas_number_map AS
 SELECT casnumber_id AS old_id,
-	CASE WHEN COALESCE(TRIM(casnumber_label), '') REGEXP '^[0-9]{2,7}-[0-9]{2}-[0-9]$'
-		THEN MIN(casnumber_id) OVER (PARTITION BY TRIM(casnumber_label)) END AS new_id
-FROM Y.casnumber;
+	CASE WHEN label REGEXP '^[0-9]{2,7}-[0-9]{2}-[0-9]$'
+		AND CAST(substr(digits, 1, length(digits) - 1) AS INTEGER) > 0
+		AND (1 * substr(digits, -2, 1) + 2 * substr(digits, -3, 1) + 3 * substr(digits, -4, 1)
+			+ 4 * substr(digits, -5, 1) + 5 * substr(digits, -6, 1) + 6 * substr(digits, -7, 1)
+			+ 7 * substr(digits, -8, 1) + 8 * substr(digits, -9, 1) + 9 * substr(digits, -10, 1)) % 10
+			= CAST(substr(digits, -1, 1) AS INTEGER)
+		THEN MIN(casnumber_id) OVER (PARTITION BY label) END AS new_id
+FROM (
+	SELECT casnumber_id,
+		COALESCE(TRIM(casnumber_label), '') AS label,
+		REPLACE(COALESCE(TRIM(casnumber_label), ''), '-', '') AS digits
+	FROM Y.casnumber
+);
 
 CREATE TEMP TABLE hazard_statement_map AS
 SELECT hazardstatement_id AS old_id,

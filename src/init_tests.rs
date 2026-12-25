@@ -343,7 +343,10 @@ mod tests {
     ///   their id as suffix: entity 4. Products 8 to 10 and storage 12 use them;
     /// - invalid formats: CAS number 90003 and hazard statement 90002 (not
     ///   copied, products 10 and 8 lose them), the CMR codes of CAS number
-    ///   90004 and the color of store location 2 (NULL).
+    ///   90004 and the color of store location 2 (NULL);
+    /// - invalid check digits, or all zeros: CAS numbers 90005 and 90006, CE
+    ///   numbers 2 and 3 (not copied, products 11, 12, 9 and 10 lose them); CE
+    ///   number 1 is valid (product 8).
     const PREVIOUS_VERSION_DATA: &str = "
         INSERT INTO entity VALUES (2, 'B', NULL), (3, 'C', NULL), (4, ' B', NULL);
         INSERT INTO person VALUES
@@ -370,9 +373,13 @@ mod tests {
         INSERT INTO tag (tag_id, tag_label) VALUES (900, 'solvent'), (901, ' solvent '), (902, 'solvent ');
         INSERT INTO casnumber (casnumber_id, casnumber_label, casnumber_cmr) VALUES
             (90000, '999-99-5', 'C1A'), (90001, ' 999-99-5', 'M2'), (90002, '999-99-5 ', 'C1A'),
-            (90003, 'not a CAS', NULL), (90004, '888-88-0', 'bad codes');
-        INSERT INTO product (product_id, person, name, producerref, casnumber) VALUES
-            (8, 1, 4, 2, 90002), (9, 1, 1, NULL, 90001), (10, 1, 2, NULL, 90003);
+            (90003, 'not a CAS', NULL), (90004, '888-88-0', 'bad codes'), (90005, '999-99-1', NULL),
+            (90006, '00-00-0', NULL);
+        INSERT INTO cenumber (cenumber_id, cenumber_label) VALUES
+            (1, '200-578-6'), (2, '200-578-5'), (3, '000-000-0');
+        INSERT INTO product (product_id, person, name, producerref, casnumber, cenumber) VALUES
+            (8, 1, 4, 2, 90002, 1), (9, 1, 1, NULL, 90001, 2), (10, 1, 2, NULL, 90003, 3);
+        INSERT INTO product (product_id, person, name, casnumber) VALUES (11, 1, 3, 90005), (12, 1, 3, 90006);
         INSERT INTO hazardstatement (hazardstatement_id, hazardstatement_label, hazardstatement_reference, hazardstatement_cmr) VALUES
             (90000, 'First label', 'H999', 'C1A'), (90001, 'Second label', ' H999', 'R2'),
             (90002, 'Invalid', 'not an H', NULL);
@@ -513,7 +520,9 @@ mod tests {
                 "7 chem °C -",
                 "8 bio - -",
                 "9 chem - -",
-                "10 chem - -"
+                "10 chem - -",
+                "11 chem - -",
+                "12 chem - -"
             ]
         );
 
@@ -530,7 +539,7 @@ mod tests {
             [
                 "1 -", "2 -", "3 -", "4 REF of P", "5 unknown of unknown", "6 -", "7 -",
                 // The merged reference of the merged producer.
-                "8 REF of P", "9 -", "10 -"
+                "8 REF of P", "9 -", "10 -", "11 -", "12 -"
             ]
         );
 
@@ -630,10 +639,20 @@ mod tests {
         );
         assert_eq!(
             rows(
-                "SELECT product_id || ' ' || name || ' ' || IFNULL(cas_number_label, '-') FROM product
-                 LEFT JOIN cas_number ON cas_number_id = cas_number WHERE product_id >= 8 ORDER BY product_id"
+                "SELECT product_id || ' ' || name || ' ' || IFNULL(cas_number_label, '-')
+                    || ' ' || IFNULL(ce_number_label, '-')
+                 FROM product
+                 LEFT JOIN cas_number ON cas_number_id = cas_number
+                 LEFT JOIN ce_number ON ce_number_id = ce_number
+                 WHERE product_id >= 8 ORDER BY product_id"
             ),
-            ["8 1 999-99-5", "9 1 999-99-5", "10 2 -"]
+            [
+                "8 1 999-99-5 200-578-6",
+                "9 1 999-99-5 -",
+                "10 2 - -",
+                "11 3 - -",
+                "12 3 - -"
+            ]
         );
 
         // A CAS number or a hazard statement merged gets the CMR codes of its
@@ -706,21 +725,18 @@ mod tests {
             ["10"]
         );
 
+        // 194-55-6, of the base data of the previous version, has an invalid
+        // check digit: not copied.
+        assert_eq!(
+            rows("SELECT COUNT(*) || '' FROM cas_number WHERE cas_number_label = '194-55-6'"),
+            ["0"]
+        );
+
         // The schema only checks the structure: the migrated data follows the
         // rules of chimitheque_back across rows, and the rules of
         // chimitheque_types on the values, checked by sanitize, which fails on
-        // the first invalid row. The CAS numbers are copied with a valid
-        // format, but their check digit is not checked by the migration:
-        // 194-55-6, of the base data of the previous version, is reported.
+        // the first invalid row.
         assert_eq!(crate::test_utils::broken_rules(&db), Vec::<&str>::new());
-        assert_eq!(
-            crate::sanitize::sanitize(&mut db, false)
-                .unwrap_err()
-                .to_string(),
-            "cas_number 365: cas_number_label: check digit does not match"
-        );
-        db.execute("DELETE FROM cas_number WHERE cas_number_id = 365", [])
-            .unwrap();
         crate::sanitize::sanitize(&mut db, false).unwrap();
     }
 }
