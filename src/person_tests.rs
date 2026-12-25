@@ -3,6 +3,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use crate::person::*;
+    use crate::test_utils::in_transaction;
     use crate::test_utils::{init_test_with_fixture, profiles::*};
     use chimitheque_types::entity::Entity;
     use chimitheque_types::permission::{PermissionItem, PermissionName};
@@ -170,7 +171,7 @@ mod tests {
 
     #[test]
     fn test_create_person() {
-        let mut db = init_test_with_fixture();
+        let db = init_test_with_fixture();
 
         // A member of Biology who writes its storages.
         let person = PersonStruct {
@@ -184,7 +185,10 @@ mod tests {
             }]),
             ..Default::default()
         };
-        let person_id = create_update_person(&mut db, person).unwrap();
+        let person_id = in_transaction(&db, |db_transaction| {
+            create_update_person(db_transaction, person)
+        })
+        .unwrap();
 
         assert_eq!(person_id, 10);
         assert_eq!(member_entity_ids(&db, 10).unwrap(), [2]);
@@ -210,7 +214,7 @@ mod tests {
 
     #[test]
     fn test_update_person_replaces_permissions_and_memberships() {
-        let mut db = init_test_with_fixture();
+        let db = init_test_with_fixture();
 
         // chemistry.user moved to Biology, reading its storages.
         let person = PersonStruct {
@@ -225,7 +229,10 @@ mod tests {
             }]),
             ..Default::default()
         };
-        create_update_person(&mut db, person).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_person(db_transaction, person)
+        })
+        .unwrap();
 
         assert_eq!(member_entity_ids(&db, CHEMISTRY_USER).unwrap(), [2]);
         let permissions = person_permissions(&db, CHEMISTRY_USER).unwrap();
@@ -235,7 +242,7 @@ mod tests {
 
     #[test]
     fn test_create_update_person_keeps_the_stored_managers() {
-        let mut db = init_test_with_fixture();
+        let db = init_test_with_fixture();
 
         // chemistry.manager manages Chemistry (1); the saved person claims
         // Biology (2) instead.
@@ -246,7 +253,10 @@ mod tests {
             managed_entities: Some(vec![entity(2)]),
             ..Default::default()
         };
-        create_update_person(&mut db, person).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_person(db_transaction, person)
+        })
+        .unwrap();
 
         assert_eq!(managed_entity_ids(&db, CHEMISTRY_MANAGER).unwrap(), [1]);
         assert_eq!(count_permissions(&db, CHEMISTRY_MANAGER), 0);
@@ -254,7 +264,7 @@ mod tests {
 
     #[test]
     fn test_create_update_person_keeps_the_memberships_of_the_managed_entities() {
-        let mut db = init_test_with_fixture();
+        let db = init_test_with_fixture();
 
         // chemistry.manager, saved without Chemistry (1), which they manage:
         // they stay a member of it.
@@ -264,7 +274,10 @@ mod tests {
             entities: Some(vec![]),
             ..Default::default()
         };
-        create_update_person(&mut db, person).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_person(db_transaction, person)
+        })
+        .unwrap();
 
         let entity_ids: Vec<u64> = db
             .prepare(
@@ -334,7 +347,7 @@ mod tests {
 
     #[test]
     fn test_set_and_unset_person_admin() {
-        let mut db = init_test_with_fixture();
+        let db = init_test_with_fixture();
         let admin_ids = |db: &Connection| -> Vec<u64> {
             sorted(
                 get_admins(db)
@@ -349,7 +362,10 @@ mod tests {
         // An admin has no permission: chemistry.user loses theirs.
         assert!(is_person_member_of(&db, CHEMISTRY_USER, 1).unwrap());
         assert_eq!(count_permissions(&db, CHEMISTRY_USER), 1);
-        set_person_admin(&mut db, CHEMISTRY_USER).unwrap();
+        in_transaction(&db, |db_transaction| {
+            set_person_admin(db_transaction, CHEMISTRY_USER)
+        })
+        .unwrap();
         assert_eq!(admin_ids(&db), [ADMIN, CHEMISTRY_USER]);
         assert!(is_person_admin(&db, CHEMISTRY_USER).unwrap());
         assert_eq!(count_permissions(&db, CHEMISTRY_USER), 0);
@@ -361,18 +377,24 @@ mod tests {
             9
         );
 
-        unset_person_admin(&mut db, CHEMISTRY_USER).unwrap();
+        in_transaction(&db, |db_transaction| {
+            unset_person_admin(db_transaction, CHEMISTRY_USER)
+        })
+        .unwrap();
         assert_eq!(admin_ids(&db), [ADMIN]);
         assert!(!is_person_admin(&db, CHEMISTRY_USER).unwrap());
     }
 
     #[test]
     fn test_delete_person() {
-        let mut db = init_test_with_fixture();
+        let db = init_test_with_fixture();
 
         // chemistry.user has storages, a borrowing, a bookmark, a membership
         // and permissions.
-        delete_person(&mut db, CHEMISTRY_USER).unwrap();
+        in_transaction(&db, |db_transaction| {
+            delete_person(db_transaction, CHEMISTRY_USER)
+        })
+        .unwrap();
 
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM person WHERE person_id = 3", []),

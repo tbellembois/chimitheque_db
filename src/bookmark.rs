@@ -1,7 +1,6 @@
 use chimitheque_types::bookmark::Bookmark as BookmarkStruct;
 use log::debug;
-use rusqlite::Connection;
-use rusqlite::Row;
+use rusqlite::{Row, Transaction};
 use sea_query::{Expr, ExprTrait, Iden, Query, SqliteQueryBuilder};
 use sea_query_rusqlite::RusqliteBinder;
 use serde::Serialize;
@@ -42,11 +41,11 @@ impl From<&Row<'_>> for BookmarkWrapper {
 /// - Remove an existing bookmark if one exists for the specified person and product
 /// - Add a new bookmark if none exists for the specified person and product
 ///
-/// The operation is performed atomically using a database transaction to ensure
-/// data consistency. If any operation fails, the transaction will be rolled back.
+/// The operation runs in the transaction of the caller, who commits it, or
+/// rolls it back if any operation fails.
 ///
 /// # Arguments
-/// * `db_connection` - Mutable reference to an active SQLite database connection
+/// * `db_transaction` - The transaction of the caller, who commits it
 /// * `person_id` - The ID of the person who owns the bookmark
 /// * `product_id` - The ID of the product being bookmarked
 ///
@@ -55,15 +54,12 @@ impl From<&Row<'_>> for BookmarkWrapper {
 ///   or an error if any operation fails
 ///
 pub fn toggle_product_bookmark(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     person_id: u64,
     product_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Log the person_id and product_id for debugging purposes
     debug!("person_id: {person_id:?} product_id:{product_id:?}");
-
-    // Begin a database transaction to ensure atomic operations
-    let db_transaction = db_connection.transaction()?;
 
     // Does a bookmark exists for this product and person?
     // This query checks if there is an existing bookmark record for the given person and product
@@ -137,9 +133,6 @@ pub fn toggle_product_bookmark(
         let mut stmt = db_transaction.prepare(insert_sql.as_str())?;
         stmt.execute(&*insert_values.as_params())?;
     }
-
-    // Commit the transaction to finalize the changes
-    db_transaction.commit()?;
 
     Ok(())
 }

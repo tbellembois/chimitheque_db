@@ -6,7 +6,7 @@
 )]
 
 use crate::init::{connect_test, create_tables};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use std::sync::Once;
 
 static INIT: Once = Once::new();
@@ -114,6 +114,25 @@ pub fn init_test_with_fixture() -> Connection {
     crate::init::populate_db_with_base_data(&mut db_connection).unwrap();
     load_test_fixture(&db_connection);
     db_connection
+}
+
+/// Runs `write` in a transaction, committed when it succeeds and rolled back
+/// otherwise: the write functions take the transaction of their caller, as in
+/// `chimitheque_back`, where the checks of a request run in it too.
+///
+/// # Panics
+///
+/// Panics if the transaction can not be started or committed.
+pub fn in_transaction<T, E>(
+    db_connection: &Connection,
+    write: impl FnOnce(&Transaction) -> Result<T, E>,
+) -> Result<T, E> {
+    let db_transaction = db_connection.unchecked_transaction().unwrap();
+    let result = write(&db_transaction);
+    if result.is_ok() {
+        db_transaction.commit().unwrap();
+    }
+    result
 }
 
 #[cfg(test)]

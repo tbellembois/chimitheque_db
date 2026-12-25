@@ -7,6 +7,7 @@ mod tests {
         clippy::too_many_lines
     )]
 
+    use crate::test_utils::in_transaction;
     use crate::{
         product::{create_update_product, get_products},
         pubchemproduct::*,
@@ -48,7 +49,10 @@ mod tests {
         };
         product.product_id = product_id;
         product.sanitize_and_validate().unwrap();
-        create_update_product(db_connection, product).unwrap()
+        in_transaction(db_connection, |db_transaction| {
+            create_update_product(db_transaction, product)
+        })
+        .unwrap()
     }
 
     #[test]

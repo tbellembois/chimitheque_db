@@ -3,6 +3,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use crate::entity::*;
+    use crate::test_utils::in_transaction;
     use crate::test_utils::profiles::*;
     use chimitheque_types::{person::Person, sortorder::SortOrder};
     use rusqlite::Connection;
@@ -160,7 +161,7 @@ mod tests {
 
     #[test]
     fn test_create_entity() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         let new_entity = EntityStruct {
             entity_name: "Mathematics".to_string(),
@@ -168,7 +169,10 @@ mod tests {
             managers: Some(vec![person(3)]),
             ..Default::default()
         };
-        let entity_id = create_update_entity(&mut db, new_entity).unwrap();
+        let entity_id = in_transaction(&db, |db_transaction| {
+            create_update_entity(db_transaction, new_entity)
+        })
+        .unwrap();
 
         assert_eq!(entity_id, 5);
         assert_eq!(
@@ -197,14 +201,20 @@ mod tests {
 
     #[test]
     fn test_create_entity_unique_name_constraint() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         let duplicate = EntityStruct {
             entity_name: "Chemistry".to_string(),
             ..Default::default()
         };
 
-        assert!(create_update_entity(&mut db, duplicate).is_err());
+        assert!(
+            in_transaction(&db, |db_transaction| create_update_entity(
+                db_transaction,
+                duplicate
+            ))
+            .is_err()
+        );
     }
 
     #[test]
@@ -247,7 +257,7 @@ mod tests {
 
     #[test]
     fn test_update_entity_without_managers_keeps_them() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         // Renamed without its managers: chemistry.manager stays the manager.
         let entity = EntityStruct {
@@ -256,7 +266,10 @@ mod tests {
             managers: None,
             ..Default::default()
         };
-        create_update_entity(&mut db, entity).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_entity(db_transaction, entity)
+        })
+        .unwrap();
         assert_eq!(manager_ids(&db, 1), [2]);
 
         // An empty list removes them.
@@ -266,13 +279,16 @@ mod tests {
             managers: Some(vec![]),
             ..Default::default()
         };
-        create_update_entity(&mut db, entity).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_entity(db_transaction, entity)
+        })
+        .unwrap();
         assert_eq!(manager_ids(&db, 1), [0u64; 0]);
     }
 
     #[test]
     fn test_update_entity() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         let entity = EntityStruct {
             entity_id: Some(1),
@@ -281,7 +297,14 @@ mod tests {
             managers: Some(vec![person(3)]),
             ..Default::default()
         };
-        assert_eq!(create_update_entity(&mut db, entity).unwrap(), 1);
+        assert_eq!(
+            in_transaction(&db, |db_transaction| create_update_entity(
+                db_transaction,
+                entity
+            ))
+            .unwrap(),
+            1
+        );
 
         assert_eq!(
             count(
@@ -295,7 +318,7 @@ mod tests {
 
     #[test]
     fn test_create_entity_with_invalid_manager() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         let entity = EntityStruct {
             entity_name: "Mathematics".to_string(),
@@ -303,17 +326,23 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(create_update_entity(&mut db, entity).is_err());
+        assert!(
+            in_transaction(&db, |db_transaction| create_update_entity(
+                db_transaction,
+                entity
+            ))
+            .is_err()
+        );
         // Nothing is saved.
         assert_eq!(count(&db, "SELECT COUNT(*) FROM entity"), 4);
     }
 
     #[test]
     fn test_delete_entity() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         // Geology, with no member and no store location.
-        delete_entity(&mut db, 4).unwrap();
+        in_transaction(&db, |db_transaction| delete_entity(db_transaction, 4)).unwrap();
 
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM entity WHERE entity_id = 4"),
@@ -323,9 +352,9 @@ mod tests {
 
     #[test]
     fn test_delete_entity_with_store_locations() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
-        assert!(delete_entity(&mut db, 1).is_err());
+        assert!(in_transaction(&db, |db_transaction| delete_entity(db_transaction, 1)).is_err());
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM entity WHERE entity_id = 1"),
             1
@@ -334,11 +363,12 @@ mod tests {
 
     #[test]
     fn test_delete_entity_with_people() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         // Physics has a member, its manager, and no store location: the member
         // blocks the deletion.
-        let error = delete_entity(&mut db, 3).unwrap_err();
+        let error =
+            in_transaction(&db, |db_transaction| delete_entity(db_transaction, 3)).unwrap_err();
         assert!(
             error.to_string().contains("FOREIGN KEY constraint failed"),
             "{error}"
@@ -351,7 +381,7 @@ mod tests {
 
     #[test]
     fn test_delete_entity_after_removing_members() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         // Its managers and the permissions on it go before its members.
         db.execute_batch(
             "DELETE FROM permission WHERE permission_entity = 3;
@@ -360,7 +390,7 @@ mod tests {
         )
         .unwrap();
 
-        delete_entity(&mut db, 3).unwrap();
+        in_transaction(&db, |db_transaction| delete_entity(db_transaction, 3)).unwrap();
 
         // The entity is gone, with its managers and permissions.
         assert_eq!(

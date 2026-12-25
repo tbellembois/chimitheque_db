@@ -412,15 +412,13 @@ fn update_descendant_full_paths(
 /// Creates the store location, or updates it if it has an id, with its full
 /// path. Returns its id.
 pub fn create_update_store_location(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     mut store_location: StoreLocationStruct,
 ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
     debug!("create_update_store_location: {store_location:#?}");
 
-    let db_transaction = db_connection.transaction()?;
-
     // Setting up the full path.
-    populate_store_location_full_path(&db_transaction, &mut store_location)?;
+    populate_store_location_full_path(db_transaction, &mut store_location)?;
 
     let full_path = store_location.store_location_full_path.clone();
 
@@ -516,7 +514,7 @@ pub fn create_update_store_location(
 
         // A renamed or moved store location: its descendants' paths change too.
         if let Some(full_path) = &full_path {
-            update_descendant_full_paths(&db_transaction, store_location_id, full_path)?;
+            update_descendant_full_paths(db_transaction, store_location_id, full_path)?;
         }
     } else {
         last_insert_update_id = db_transaction.last_insert_rowid().try_into()?;
@@ -524,14 +522,12 @@ pub fn create_update_store_location(
 
     debug!("last_insert_update_id: {last_insert_update_id}");
 
-    db_transaction.commit()?;
-
     Ok(last_insert_update_id)
 }
 
 /// Deletes the store location.
 pub fn delete_store_location(
-    db_connection: &Connection,
+    db_transaction: &Transaction,
     store_location_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("store_location_id: {store_location_id}");
@@ -550,7 +546,7 @@ pub fn delete_store_location(
     debug!("sql_query: {}", sql_query.clone().as_str());
     debug!("sql_values: {sql_values:?}");
 
-    _ = db_connection.execute(sql_query.as_str(), &*sql_values.as_params())?;
+    _ = db_transaction.execute(sql_query.as_str(), &*sql_values.as_params())?;
 
     let (sql_query, sql_values) = Query::delete()
         .from_table(StoreLocation::Table)
@@ -560,7 +556,7 @@ pub fn delete_store_location(
     debug!("sql_query: {}", sql_query.clone().as_str());
     debug!("sql_values: {sql_values:?}");
 
-    _ = db_connection.execute(sql_query.as_str(), &*sql_values.as_params())?;
+    _ = db_transaction.execute(sql_query.as_str(), &*sql_values.as_params())?;
 
     Ok(())
 }

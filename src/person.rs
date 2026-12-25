@@ -528,12 +528,10 @@ fn create_update_person_membership(
 /// Creates the person, or updates it if it has an id, with its permissions and
 /// entities. Returns its id.
 pub fn create_update_person(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     mut person: PersonStruct,
 ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
     debug!("create_update_person: {person:#?}");
-
-    let db_transaction = db_connection.transaction()?;
 
     // Create request: list of columns and values to insert.
     let columns = vec![Person::PersonEmail];
@@ -588,10 +586,8 @@ pub fn create_update_person(
         .and_where(Expr::col(Permission::Person).eq(person.person_id))
         .build_rusqlite(SqliteQueryBuilder);
     _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
-    create_update_person_membership(&db_transaction, &person)?;
-    create_update_person_permissions(&db_transaction, &person)?;
-
-    db_transaction.commit()?;
+    create_update_person_membership(db_transaction, &person)?;
+    create_update_person_permissions(db_transaction, &person)?;
 
     Ok(last_insert_update_id)
 }
@@ -709,14 +705,13 @@ pub fn get_admins(
 /// Makes the person an administrator. An admin can do everything: their
 /// permissions, memberships and managed entities are deleted.
 pub fn set_person_admin(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     person_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("set_person_admin: {person_id:#?}");
 
     // The permissions, managed entities and memberships go first: an admin has
     // none.
-    let db_transaction = db_connection.transaction()?;
     db_transaction.execute("DELETE FROM permission WHERE person = ?1", [person_id])?;
     db_transaction.execute(
         "DELETE FROM entitypeople WHERE entitypeople_person_id = ?1",
@@ -730,19 +725,18 @@ pub fn set_person_admin(
         "INSERT OR IGNORE INTO admin (admin_person_id) VALUES (?1)",
         [person_id],
     )?;
-    db_transaction.commit()?;
 
     Ok(())
 }
 
 /// Removes the person from the administrators.
 pub fn unset_person_admin(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     person_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("unset_person_admin: {person_id:#?}");
 
-    db_connection.execute("DELETE FROM admin WHERE admin_person_id = ?1", [person_id])?;
+    db_transaction.execute("DELETE FROM admin WHERE admin_person_id = ?1", [person_id])?;
 
     Ok(())
 }
@@ -825,7 +819,7 @@ pub fn is_person_member_of(
 
 /// Deletes the person.
 pub fn delete_person(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     person_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("delete_person: {person_id:#?}");
@@ -835,7 +829,7 @@ pub fn delete_person(
         .and_where(Expr::col(Person::PersonId).eq(person_id))
         .build_rusqlite(SqliteQueryBuilder);
 
-    _ = db_connection.execute(delete_sql.as_str(), &*delete_values.as_params())?;
+    _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
     Ok(())
 }

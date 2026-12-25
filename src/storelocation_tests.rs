@@ -3,6 +3,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use crate::storelocation::*;
+    use crate::test_utils::in_transaction;
     use crate::test_utils::profiles::*;
 
     // See the fixture description in resources/test_fixture.sql:
@@ -235,12 +236,15 @@ mod tests {
 
     #[test]
     fn test_create_store_location() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         let mut bench = store_location(None, "Bench", Some(1));
         bench.store_location_can_store = true;
         bench.store_location_color = Some("#00ff00".to_string());
-        let store_location_id = create_update_store_location(&mut db, bench).unwrap();
+        let store_location_id = in_transaction(&db, |db_transaction| {
+            create_update_store_location(db_transaction, bench)
+        })
+        .unwrap();
 
         assert_eq!(store_location_id, 8);
         assert_eq!(
@@ -263,10 +267,12 @@ mod tests {
 
     #[test]
     fn test_store_location_can_store_flag() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
-        let store_location_id =
-            create_update_store_location(&mut db, store_location(None, "Corridor", None)).unwrap();
+        let store_location_id = in_transaction(&db, |db_transaction| {
+            create_update_store_location(db_transaction, store_location(None, "Corridor", None))
+        })
+        .unwrap();
 
         assert_eq!(
             count(
@@ -280,12 +286,15 @@ mod tests {
 
     #[test]
     fn test_store_location_color_field() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         for color in ["#ff0000", "#00ff00", "#0000ff"] {
             let mut location = store_location(None, &format!("Box {color}"), Some(2));
             location.store_location_color = Some(color.to_string());
-            let store_location_id = create_update_store_location(&mut db, location).unwrap();
+            let store_location_id = in_transaction(&db, |db_transaction| {
+                create_update_store_location(db_transaction, location)
+            })
+            .unwrap();
 
             assert_eq!(saved(&db, store_location_id).0.as_deref(), Some(color));
         }
@@ -293,11 +302,18 @@ mod tests {
 
     #[test]
     fn test_update_store_location() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         let mut room = store_location(Some(1), "Room 102", None);
         room.store_location_color = Some("#ff0000".to_string());
-        assert_eq!(create_update_store_location(&mut db, room).unwrap(), 1);
+        assert_eq!(
+            in_transaction(&db, |db_transaction| create_update_store_location(
+                db_transaction,
+                room
+            ))
+            .unwrap(),
+            1
+        );
 
         assert_eq!(
             saved(&db, 1),
@@ -319,20 +335,23 @@ mod tests {
 
     #[test]
     fn test_create_store_location_with_invalid_parent() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
-        let result = create_update_store_location(&mut db, store_location(None, "Lost", Some(999)));
+        let result = in_transaction(&db, |db_transaction| {
+            create_update_store_location(db_transaction, store_location(None, "Lost", Some(999)))
+        });
 
         assert!(result.is_err());
     }
 
     #[test]
     fn test_update_nonexistent_store_location() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         // Nothing to update: no error, and nothing created.
-        let result =
-            create_update_store_location(&mut db, store_location(Some(999), "Nowhere", None));
+        let result = in_transaction(&db, |db_transaction| {
+            create_update_store_location(db_transaction, store_location(Some(999), "Nowhere", None))
+        });
 
         assert!(result.is_ok());
         assert_eq!(count(&db, "SELECT COUNT(*) FROM store_location", []), 7);
@@ -343,7 +362,10 @@ mod tests {
         let db = crate::test_utils::init_test_with_fixture();
 
         // Freezer (7) has no child and no storage.
-        delete_store_location(&db, 7).unwrap();
+        in_transaction(&db, |db_transaction| {
+            delete_store_location(db_transaction, 7)
+        })
+        .unwrap();
 
         assert_eq!(
             count(
@@ -367,7 +389,10 @@ mod tests {
 
         // History rows do not block the deletion: they are deleted with it.
         assert!(!store_location_has_storages(&db, 7).unwrap());
-        delete_store_location(&db, 7).unwrap();
+        in_transaction(&db, |db_transaction| {
+            delete_store_location(db_transaction, 7)
+        })
+        .unwrap();
 
         assert_eq!(
             count(
@@ -383,7 +408,13 @@ mod tests {
     fn test_delete_nonexistent_store_location() {
         let db = crate::test_utils::init_test_with_fixture();
 
-        assert!(delete_store_location(&db, 999).is_ok());
+        assert!(
+            in_transaction(&db, |db_transaction| delete_store_location(
+                db_transaction,
+                999
+            ))
+            .is_ok()
+        );
     }
 
     #[test]
@@ -391,7 +422,13 @@ mod tests {
         let db = crate::test_utils::init_test_with_fixture();
 
         // Cabinet [CA] (2) has a child, Shelf (3).
-        assert!(delete_store_location(&db, 2).is_err());
+        assert!(
+            in_transaction(&db, |db_transaction| delete_store_location(
+                db_transaction,
+                2
+            ))
+            .is_err()
+        );
         assert_eq!(
             count(
                 &db,
@@ -407,7 +444,13 @@ mod tests {
         let db = crate::test_utils::init_test_with_fixture();
 
         // Cabinet [CB] (6) has storages 6 and 7.
-        assert!(delete_store_location(&db, 6).is_err());
+        assert!(
+            in_transaction(&db, |db_transaction| delete_store_location(
+                db_transaction,
+                6
+            ))
+            .is_err()
+        );
         assert_eq!(
             count(
                 &db,
@@ -477,32 +520,41 @@ mod tests {
 
     #[test]
     fn test_update_store_location_clears_the_color() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         assert_eq!(saved(&db, 4).0.as_deref(), Some("#0000ff"));
 
         // Fridge (4) saved without color.
-        create_update_store_location(&mut db, store_location(Some(4), "Fridge", Some(1))).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_store_location(db_transaction, store_location(Some(4), "Fridge", Some(1)))
+        })
+        .unwrap();
 
         assert_eq!(saved(&db, 4).0, None);
     }
 
     #[test]
     fn test_update_store_location_moves_to_the_root() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         // Fridge (4) saved without parent.
-        create_update_store_location(&mut db, store_location(Some(4), "Fridge", None)).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_store_location(db_transaction, store_location(Some(4), "Fridge", None))
+        })
+        .unwrap();
 
         assert_eq!(saved(&db, 4), (None, None, Some("Fridge".to_string())));
     }
 
     #[test]
     fn test_update_store_location_updates_descendant_full_paths() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         let full_path = |db: &Connection, store_location_id| saved(db, store_location_id).2;
 
         // Room 101 (1) renamed.
-        create_update_store_location(&mut db, store_location(Some(1), "Room 102", None)).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_store_location(db_transaction, store_location(Some(1), "Room 102", None))
+        })
+        .unwrap();
         assert_eq!(full_path(&db, 2).as_deref(), Some("Room 102/Cabinet [CA]"));
         assert_eq!(
             full_path(&db, 3).as_deref(),
@@ -511,8 +563,13 @@ mod tests {
         assert_eq!(full_path(&db, 4).as_deref(), Some("Room 102/Fridge"));
 
         // Cabinet [CA] (2) moved under Fridge (4), with its child Shelf (3).
-        create_update_store_location(&mut db, store_location(Some(2), "Cabinet [CA]", Some(4)))
-            .unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_store_location(
+                db_transaction,
+                store_location(Some(2), "Cabinet [CA]", Some(4)),
+            )
+        })
+        .unwrap();
         assert_eq!(
             full_path(&db, 2).as_deref(),
             Some("Room 102/Fridge/Cabinet [CA]")

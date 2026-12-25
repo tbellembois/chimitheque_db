@@ -3,6 +3,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use crate::product::*;
+    use crate::test_utils::in_transaction;
     use crate::test_utils::profiles::*;
     use chimitheque_types::{
         casnumber::CasNumber as CasNumberStruct, category::Category as CategoryStruct,
@@ -663,7 +664,7 @@ mod tests {
 
     #[test]
     fn test_create_product() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         let acros = id_of(&db, "supplier", "supplier_label", "Acros Organics");
         let product = ProductStruct {
             name: NameStruct {
@@ -755,7 +756,10 @@ mod tests {
             ..Default::default()
         };
 
-        let product_id = create_update_product(&mut db, product).unwrap();
+        let product_id = in_transaction(&db, |db_transaction| {
+            create_update_product(db_transaction, product)
+        })
+        .unwrap();
         assert_eq!(product_id, 7);
 
         let product = get_product(&db, 7);
@@ -804,7 +808,7 @@ mod tests {
 
     #[test]
     fn test_update_product() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         // Water (1) renamed, with a new name.
         let mut product = get_product(&db, 1);
@@ -813,7 +817,14 @@ mod tests {
             ..Default::default()
         };
         product.product_specificity = None;
-        assert_eq!(create_update_product(&mut db, product).unwrap(), 1);
+        assert_eq!(
+            in_transaction(&db, |db_transaction| create_update_product(
+                db_transaction,
+                product
+            ))
+            .unwrap(),
+            1
+        );
 
         let product = get_product(&db, 1);
         assert_eq!(product.name.name_label, "DEMINERALIZED WATER");
@@ -823,16 +834,22 @@ mod tests {
 
     #[test]
     fn test_delete_product() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         // Ethanol has storages: the database refuses, the handler checks it
         // first with `product_has_storages`.
         assert!(product_has_storages(&db, ETHANOL).unwrap());
-        assert!(delete_product(&mut db, ETHANOL).is_err());
+        assert!(
+            in_transaction(&db, |db_transaction| delete_product(
+                db_transaction,
+                ETHANOL
+            ))
+            .is_err()
+        );
 
         // Sodium chloride (3) has none.
         assert!(!product_has_storages(&db, 3).unwrap());
-        delete_product(&mut db, 3).unwrap();
+        in_transaction(&db, |db_transaction| delete_product(db_transaction, 3)).unwrap();
         let filter = RequestFilter {
             id: Some(3),
             ..Default::default()
@@ -1008,7 +1025,7 @@ mod tests {
             "productprecautionarystatements",
             "productclassesofcompounds",
         ] {
-            let mut db = crate::test_utils::init_test_with_fixture();
+            let db = crate::test_utils::init_test_with_fixture();
             db.execute_batch(&format!(
                 "CREATE TRIGGER fail_delete BEFORE DELETE ON {link_table}
                  BEGIN SELECT RAISE(ABORT, 'delete failed'); END;"
@@ -1031,7 +1048,10 @@ mod tests {
                 ..Default::default()
             };
 
-            let error = create_update_product(&mut db, product).unwrap_err();
+            let error = in_transaction(&db, |db_transaction| {
+                create_update_product(db_transaction, product)
+            })
+            .unwrap_err();
             assert!(
                 error.to_string().contains("delete failed"),
                 "{link_table}: {error}"
@@ -1041,7 +1061,7 @@ mod tests {
 
     #[test]
     fn test_create_update_product_concentration() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         let mg_per_l = id_of(&db, "unit", "unit_label", "mg/L");
 
         // Water (1): 1.5 mg/L.
@@ -1051,7 +1071,10 @@ mod tests {
             unit_id: Some(mg_per_l),
             ..Default::default()
         });
-        create_update_product(&mut db, product).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_product(db_transaction, product)
+        })
+        .unwrap();
 
         let product = get_product(&db, 1);
         assert_eq!(product.product_concentration, Some(1.5));
@@ -1063,7 +1086,10 @@ mod tests {
         let mut product = product;
         product.product_concentration = None;
         product.unit_concentration = None;
-        create_update_product(&mut db, product).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_product(db_transaction, product)
+        })
+        .unwrap();
 
         let product = get_product(&db, 1);
         assert_eq!(product.product_concentration, None);

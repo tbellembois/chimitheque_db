@@ -396,20 +396,18 @@ fn create_update_entity_managers(
 
 /// Creates a new entity in the database or updates an existing entity.
 ///
-/// This function handles both creation and update operations using a database transaction
-/// for atomicity. For existing entities, it updates the name and description fields.
+/// This function handles both creation and update operations in the transaction
+/// of the caller, who commits it. For existing entities, it updates the name and description fields.
 /// For new entities, it inserts a new record and returns the auto-generated ID.
 ///
 /// The function performs the following operations:
-/// 1. Starts a new database transaction
-/// 2. Determines if the operation is an insert (no `entity_id`) or update (with `entity_id`)
-/// 3. Builds and executes the appropriate SQL query (INSERT or UPDATE)
-/// 4. Retrieves the last inserted ID if creating a new entity
-/// 5. Calls `create_update_entity_managers()` to sync manager associations
-/// 6. Commits the transaction if all operations succeed
+/// 1. Determines if the operation is an insert (no `entity_id`) or update (with `entity_id`)
+/// 2. Builds and executes the appropriate SQL query (INSERT or UPDATE)
+/// 3. Retrieves the last inserted ID if creating a new entity
+/// 4. Calls `create_update_entity_managers()` to sync manager associations
 ///
 /// # Arguments
-/// * `db_connection` - A mutable reference to the SQLite database connection
+/// * `db_transaction` - The transaction of the caller, who commits it
 /// * `entity` - A mutable `EntityStruct` that will be created or updated
 ///
 /// # Returns
@@ -418,17 +416,13 @@ fn create_update_entity_managers(
 ///
 /// # Errors
 /// Returns an error if:
-/// - The database transaction cannot be started
 /// - The SQL execution fails
 /// - The manager synchronization fails
-/// - The transaction commit fails
 pub fn create_update_entity(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     mut entity: EntityStruct,
 ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
     debug!("create_update_entity: {entity:#?}");
-
-    let db_transaction = db_connection.transaction()?;
 
     let (sql_query, sql_values) = if let Some(entity_id) = entity.entity_id {
         // Update query: logic moved inside to avoid unnecessary clones
@@ -471,9 +465,7 @@ pub fn create_update_entity(
 
     debug!("last_insert_update_id: {last_insert_update_id}");
 
-    create_update_entity_managers(&db_transaction, &entity)?;
-
-    db_transaction.commit()?;
+    create_update_entity_managers(db_transaction, &entity)?;
 
     Ok(last_insert_update_id)
 }
@@ -485,7 +477,7 @@ pub fn create_update_entity(
 /// `entity_id`.
 ///
 /// # Arguments
-/// * `db_connection` - A mutable reference to the SQLite database connection
+/// * `db_transaction` - The transaction of the caller, who commits it
 /// * `entity_id` - The unique identifier of the entity to be deleted
 ///
 /// # Returns
@@ -502,7 +494,7 @@ pub fn create_update_entity(
 /// It assumes the caller has verified that deleting this entity is appropriate and
 /// will not violate any data integrity constraints.
 pub fn delete_entity(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     entity_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("delete_entity: {entity_id:#?}");
@@ -512,7 +504,7 @@ pub fn delete_entity(
         .and_where(Expr::col(Entity::EntityId).eq(entity_id))
         .build_rusqlite(SqliteQueryBuilder);
 
-    _ = db_connection.execute(delete_sql.as_str(), &*delete_values.as_params())?;
+    _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
     Ok(())
 }

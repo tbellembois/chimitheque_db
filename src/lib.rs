@@ -4,6 +4,10 @@
 //! It reads and writes the `SQLite` database. The data is validated by
 //! `chimitheque_types` before being saved here: the database schema is the
 //! last safety net.
+//!
+//! The write functions take the transaction of their caller, who commits it:
+//! `chimitheque_back` runs the checks of a request and its write in the same
+//! `IMMEDIATE` transaction, so that no other write comes in between.
 #![warn(missing_docs)]
 
 /// Product bookmarks of a person.

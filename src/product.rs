@@ -2004,12 +2004,10 @@ fn query_products(
 /// Creates the product, or updates it if it has an id, with its related items.
 /// New names, CAS numbers, tags... are created. Returns its id.
 pub fn create_update_product(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     mut product: ProductStruct,
 ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
     debug!("create_update_product: {product:#?}");
-
-    let db_transaction = db_connection.transaction()?;
 
     //
     // name
@@ -2024,7 +2022,7 @@ pub fn create_update_product(
                 ..Default::default()
             },
             None,
-            &db_transaction,
+            db_transaction,
             name.name_label.as_str(),
         )?;
         product.name = NameStruct {
@@ -2047,7 +2045,7 @@ pub fn create_update_product(
                 ..Default::default()
             },
             None,
-            &db_transaction,
+            db_transaction,
             cas_number.cas_number_label.as_str(),
         )?;
         product.cas_number = Some(CasNumberStruct {
@@ -2070,7 +2068,7 @@ pub fn create_update_product(
                 ..Default::default()
             },
             None,
-            &db_transaction,
+            db_transaction,
             ce_number.ce_number_label.as_str(),
         )?;
         product.ce_number = Some(CeNumberStruct {
@@ -2093,7 +2091,7 @@ pub fn create_update_product(
                 ..Default::default()
             },
             None,
-            &db_transaction,
+            db_transaction,
             empirical_formula.empirical_formula_label.as_str(),
         )?;
         product.empirical_formula = Some(EmpiricalFormulaStruct {
@@ -2116,7 +2114,7 @@ pub fn create_update_product(
                 ..Default::default()
             },
             None,
-            &db_transaction,
+            db_transaction,
             linear_formula.linear_formula_label.as_str(),
         )?;
         product.linear_formula = Some(LinearFormulaStruct {
@@ -2139,7 +2137,7 @@ pub fn create_update_product(
                 ..Default::default()
             },
             None,
-            &db_transaction,
+            db_transaction,
             category.category_label.as_str(),
         )?;
         product.category = Some(CategoryStruct {
@@ -2158,7 +2156,7 @@ pub fn create_update_product(
         debug!("creating producer ref: {producer_ref}");
 
         let producer_ref_id = Some(producerref::create_update_producer_ref(
-            &db_transaction,
+            db_transaction,
             &producer_ref,
         )?);
         product.producer_ref = Some(ProducerRefStruct {
@@ -2184,7 +2182,7 @@ pub fn create_update_product(
                         ..Default::default()
                     },
                     None,
-                    &db_transaction,
+                    db_transaction,
                     name.name_label.as_str(),
                 )?);
             }
@@ -2214,7 +2212,7 @@ pub fn create_update_product(
                         ..Default::default()
                     },
                     None,
-                    &db_transaction,
+                    db_transaction,
                     class_of_compound.class_of_compound_label.as_str(),
                 )?);
             }
@@ -2240,7 +2238,7 @@ pub fn create_update_product(
                 debug!("creating supplier ref: {supplier_ref}");
 
                 supplier_ref_id = Some(supplierref::create_update_supplier_ref(
-                    &db_transaction,
+                    db_transaction,
                     &supplier_ref,
                 )?);
             }
@@ -2270,7 +2268,7 @@ pub fn create_update_product(
                         ..Default::default()
                     },
                     None,
-                    &db_transaction,
+                    db_transaction,
                     tag.tag_label.as_str(),
                 )?);
             }
@@ -2628,15 +2626,13 @@ pub fn create_update_product(
 
     // --
 
-    create_update_product_classes_of_compound(&db_transaction, &product)?;
-    create_update_product_synonyms(&db_transaction, &product)?;
-    create_update_product_symbols(&db_transaction, &product)?;
-    create_update_product_precautionary_statements(&db_transaction, &product)?;
-    create_update_product_hazard_statements(&db_transaction, &product)?;
-    create_update_product_supplier_refs(&db_transaction, &product)?;
-    create_update_product_tags(&db_transaction, &product)?;
-
-    db_transaction.commit()?;
+    create_update_product_classes_of_compound(db_transaction, &product)?;
+    create_update_product_synonyms(db_transaction, &product)?;
+    create_update_product_symbols(db_transaction, &product)?;
+    create_update_product_precautionary_statements(db_transaction, &product)?;
+    create_update_product_hazard_statements(db_transaction, &product)?;
+    create_update_product_supplier_refs(db_transaction, &product)?;
+    create_update_product_tags(db_transaction, &product)?;
 
     Ok(last_insert_update_id)
 }
@@ -3088,7 +3084,7 @@ fn create_update_product_classes_of_compound(
 
 /// Deletes the product.
 pub fn delete_product(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     product_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("delete_product: {product_id:#?}");
@@ -3098,7 +3094,7 @@ pub fn delete_product(
         .and_where(Expr::col(Product::ProductId).eq(product_id))
         .build_rusqlite(SqliteQueryBuilder);
 
-    _ = db_connection.execute(delete_sql.as_str(), &*delete_values.as_params())?;
+    _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
     Ok(())
 }

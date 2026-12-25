@@ -1,6 +1,6 @@
 use chimitheque_types::{borrowing::Borrowing as BorrowingStruct, person::Person as PersonStruct};
 use log::debug;
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, Row, Transaction};
 use sea_query::{Expr, ExprTrait, Iden, Query, SqliteQueryBuilder};
 use sea_query_rusqlite::RusqliteBinder;
 use serde::Serialize;
@@ -51,11 +51,11 @@ impl From<&Row<'_>> for BorrowingWrapper {
 /// - Remove an existing borrowing if one exists for the specified person, storage, and borrower
 /// - Add a new borrowing if none exists for the specified person, storage, and borrower
 ///
-/// The operation is performed atomically using a database transaction to ensure
-/// data consistency. If any operation fails, the transaction will be rolled back.
+/// The operation runs in the transaction of the caller, who commits it, or
+/// rolls it back if any operation fails.
 ///
 /// # Arguments
-/// * `db_connection` - Mutable reference to an active SQLite database connection
+/// * `db_transaction` - The transaction of the caller, who commits it
 /// * `person_id` - The ID of the person who owns the storage being borrowed
 /// * `storage_id` - The ID of the storage being borrowed
 /// * `borrower_id` - The ID of the person borrowing the storage
@@ -65,7 +65,7 @@ impl From<&Row<'_>> for BorrowingWrapper {
 /// * `Result<(), Box<dyn std::error::Error + Send + Sync>>` - Ok(()) on success,
 ///   or an error if any operation fails
 pub fn toggle_storage_borrowing(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     person_id: u64,
     storage_id: u64,
     borrower_id: u64,
@@ -73,9 +73,6 @@ pub fn toggle_storage_borrowing(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Log the parameters for debugging purposes
     debug!("person_id: {person_id:?} borrower_id:{borrower_id:?} storage_id:{storage_id:?}");
-
-    // Begin a database transaction to ensure atomic operations
-    let db_transaction = db_connection.transaction()?;
 
     // Check if a borrowing exists for this storage, borrower and person
     // This query checks if there is an existing borrowing record for the given combination
@@ -163,9 +160,6 @@ pub fn toggle_storage_borrowing(
         let mut stmt = db_transaction.prepare(insert_sql.as_str())?;
         stmt.execute(&*insert_values.as_params())?;
     }
-
-    // Commit the transaction to finalize the changes
-    db_transaction.commit()?;
 
     Ok(())
 }

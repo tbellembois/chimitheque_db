@@ -1411,14 +1411,12 @@ fn compute_storage_barecode_parts(
 /// previous version in the history. The `storage` field (history link) of the
 /// request is ignored.
 pub fn create_update_storage(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     mut storage: StorageStruct,
     nb_items: u64,
     identical_barecode: bool,
 ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
     debug!("create_update_storage: {storage:#?}");
-
-    let db_transaction = db_connection.transaction()?;
 
     //
     // supplier
@@ -1431,7 +1429,7 @@ pub fn create_update_storage(
                 ..Default::default()
             },
             None,
-            &db_transaction,
+            db_transaction,
             supplier.supplier_label.as_str(),
         )?;
         storage.supplier = Some(SupplierStruct {
@@ -1460,7 +1458,7 @@ pub fn create_update_storage(
     // Create history on update.
     //
     if storage.storage_id.is_some() {
-        create_storage_history(&db_transaction, &storage)?;
+        create_storage_history(db_transaction, &storage)?;
     }
 
     //
@@ -1471,7 +1469,7 @@ pub fn create_update_storage(
     let mut barecode_minor: u64 = 1;
     if storage.storage_barecode.is_none() {
         (barecode_string, barecode_major, barecode_minor) =
-            compute_storage_barecode_parts(&db_transaction, &storage, product_id, person_id)?;
+            compute_storage_barecode_parts(db_transaction, &storage, product_id, person_id)?;
 
         storage.storage_barecode = Some(format!(
             "{barecode_string}{barecode_major}.{barecode_minor}"
@@ -1757,14 +1755,14 @@ pub fn create_update_storage(
         } else {
             last_insert_update_id = db_transaction.last_insert_rowid().try_into()?;
 
-            create_storage_qrcode(&db_transaction, last_insert_update_id)?;
+            create_storage_qrcode(db_transaction, last_insert_update_id)?;
         }
 
         debug!("last_insert_update_id: {last_insert_update_id}");
 
         storage_ids.push(last_insert_update_id);
 
-        create_storage_qrcode(&db_transaction, last_insert_update_id)?;
+        create_storage_qrcode(db_transaction, last_insert_update_id)?;
 
         if !identical_barecode {
             barecode_minor += 1;
@@ -1777,14 +1775,12 @@ pub fn create_update_storage(
         nb_items_created += 1;
     }
 
-    db_transaction.commit()?;
-
     Ok(storage_ids)
 }
 
 /// Deletes the storage, and its history.
 pub fn delete_storage(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     storage_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("delete_storage: {storage_id:#?}");
@@ -1795,14 +1791,14 @@ pub fn delete_storage(
         .and_where(Expr::col(Storage::StorageId).eq(storage_id))
         .build_rusqlite(SqliteQueryBuilder);
 
-    _ = db_connection.execute(delete_sql.as_str(), &*delete_values.as_params())?;
+    _ = db_transaction.execute(delete_sql.as_str(), &*delete_values.as_params())?;
 
     Ok(())
 }
 
 /// Archives the storage: it is not counted in the stock anymore.
 pub fn archive_storage(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     storage_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("archive_storage: {storage_id:#?}");
@@ -1823,14 +1819,14 @@ pub fn archive_storage(
     debug!("sql_query: {}", sql_query.as_str());
     debug!("sql_values: {sql_values:?}");
 
-    _ = db_connection.execute(&sql_query, &*sql_values.as_params())?;
+    _ = db_transaction.execute(&sql_query, &*sql_values.as_params())?;
 
     Ok(())
 }
 
 /// Restores an archived storage.
 pub fn unarchive_storage(
-    db_connection: &mut Connection,
+    db_transaction: &Transaction,
     storage_id: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     debug!("unarchive_storage: {storage_id:#?}");
@@ -1851,7 +1847,7 @@ pub fn unarchive_storage(
     debug!("sql_query: {}", sql_query.as_str());
     debug!("sql_values: {sql_values:?}");
 
-    _ = db_connection.execute(&sql_query, &*sql_values.as_params())?;
+    _ = db_transaction.execute(&sql_query, &*sql_values.as_params())?;
 
     Ok(())
 }

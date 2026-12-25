@@ -2,6 +2,7 @@
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use crate::test_utils::in_transaction;
     use rusqlite::Connection;
 
     use crate::storage::*;
@@ -440,7 +441,7 @@ mod tests {
 
     #[test]
     fn test_create_update_storage_ignores_the_history_link() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         let history_link = |db: &Connection, storage_id: u64| -> Option<u64> {
             db.query_row(
                 "SELECT storage FROM storage WHERE storage_id = ?1",
@@ -460,12 +461,18 @@ mod tests {
             ..Default::default()
         }));
 
-        let storage_id = create_update_storage(&mut db, storage.clone(), 1, false).unwrap()[0];
+        let storage_id = in_transaction(&db, |db_transaction| {
+            create_update_storage(db_transaction, storage.clone(), 1, false)
+        })
+        .unwrap()[0];
         assert_eq!(history_link(&db, storage_id), None);
 
         // Same on update.
         storage.storage_id = Some(storage_id);
-        create_update_storage(&mut db, storage, 1, false).unwrap();
+        in_transaction(&db, |db_transaction| {
+            create_update_storage(db_transaction, storage, 1, false)
+        })
+        .unwrap();
         assert_eq!(history_link(&db, storage_id), None);
     }
 
@@ -512,9 +519,12 @@ mod tests {
 
     #[test]
     fn test_create_storage_generates_the_barecode_and_qrcode() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
-        let storage_ids = create_update_storage(&mut db, new_storage(), 1, false).unwrap();
+        let storage_ids = in_transaction(&db, |db_transaction| {
+            create_update_storage(db_transaction, new_storage(), 1, false)
+        })
+        .unwrap();
 
         assert_eq!(storage_ids, [8]);
         // The code of Cabinet [CA], the product id, the first number.
@@ -531,10 +541,13 @@ mod tests {
 
     #[test]
     fn test_create_storage_copies() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
 
         // Three copies: the next numbers.
-        let storage_ids = create_update_storage(&mut db, new_storage(), 3, false).unwrap();
+        let storage_ids = in_transaction(&db, |db_transaction| {
+            create_update_storage(db_transaction, new_storage(), 3, false)
+        })
+        .unwrap();
         assert_eq!(storage_ids, [8, 9, 10]);
         let barecodes: Vec<Option<String>> =
             storage_ids.iter().map(|id| barecode(&db, *id)).collect();
@@ -548,25 +561,31 @@ mod tests {
         );
 
         // Two copies with the same barcode.
-        let storage_ids = create_update_storage(&mut db, new_storage(), 2, true).unwrap();
+        let storage_ids = in_transaction(&db, |db_transaction| {
+            create_update_storage(db_transaction, new_storage(), 2, true)
+        })
+        .unwrap();
         assert_eq!(barecode(&db, storage_ids[0]).as_deref(), Some("CA3.4"));
         assert_eq!(barecode(&db, storage_ids[1]).as_deref(), Some("CA3.4"));
     }
 
     #[test]
     fn test_create_storage_keeps_a_given_barecode() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         let mut storage = new_storage();
         storage.storage_barecode = Some("MY-CODE".to_string());
 
-        let storage_ids = create_update_storage(&mut db, storage, 1, false).unwrap();
+        let storage_ids = in_transaction(&db, |db_transaction| {
+            create_update_storage(db_transaction, storage, 1, false)
+        })
+        .unwrap();
 
         assert_eq!(barecode(&db, storage_ids[0]).as_deref(), Some("MY-CODE"));
     }
 
     #[test]
     fn test_update_storage_keeps_the_previous_version() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         let filter = RequestFilter {
             id: Some(1),
             ..Default::default()
@@ -579,7 +598,13 @@ mod tests {
         // Water (storage 1): 1 L, then 2 L.
         storage.storage_quantity = Some(2.0);
         assert_eq!(
-            create_update_storage(&mut db, storage, 1, false).unwrap(),
+            in_transaction(&db, |db_transaction| create_update_storage(
+                db_transaction,
+                storage,
+                1,
+                false
+            ))
+            .unwrap(),
             [1]
         );
 
@@ -599,7 +624,7 @@ mod tests {
 
     #[test]
     fn test_archive_and_unarchive_storage() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         let archived = |db: &Connection, storage_id: u64| -> bool {
             db.query_row(
                 "SELECT storage_archive FROM storage WHERE storage_id = ?1",
@@ -610,25 +635,44 @@ mod tests {
         };
 
         // Storage 2, with its history row 4.
-        archive_storage(&mut db, 2).unwrap();
+        in_transaction(&db, |db_transaction| archive_storage(db_transaction, 2)).unwrap();
         assert!(archived(&db, 2));
         assert!(archived(&db, 4));
 
-        unarchive_storage(&mut db, 2).unwrap();
+        in_transaction(&db, |db_transaction| unarchive_storage(db_transaction, 2)).unwrap();
         assert!(!archived(&db, 2));
         assert!(!archived(&db, 4));
     }
 
     #[test]
-    fn test_delete_storage() {
+    fn test_write_rolled_back_with_the_transaction_of_the_caller() {
         let mut db = crate::test_utils::init_test_with_fixture();
+
+        // The write does not commit: the caller does, after its checks.
+        let db_transaction = db.transaction().unwrap();
+        archive_storage(&db_transaction, 2).unwrap();
+        db_transaction.rollback().unwrap();
+
+        let archived: bool = db
+            .query_row(
+                "SELECT storage_archive FROM storage WHERE storage_id = 2",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!archived);
+    }
+
+    #[test]
+    fn test_delete_storage() {
+        let db = crate::test_utils::init_test_with_fixture();
         let count = |db: &Connection, sql: &str| -> i64 {
             db.query_row(sql, [], |row| row.get(0)).unwrap()
         };
 
         // Storage 2, with its history row 4; storage 1, borrowed.
-        delete_storage(&mut db, 2).unwrap();
-        delete_storage(&mut db, 1).unwrap();
+        in_transaction(&db, |db_transaction| delete_storage(db_transaction, 2)).unwrap();
+        in_transaction(&db, |db_transaction| delete_storage(db_transaction, 1)).unwrap();
 
         assert_eq!(
             count(

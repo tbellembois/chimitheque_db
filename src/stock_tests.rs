@@ -3,6 +3,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use crate::stock::compute_stock;
+    use crate::test_utils::in_transaction;
     use crate::test_utils::profiles::*;
     use rusqlite::Connection;
 
@@ -160,7 +161,7 @@ mod tests {
 
     #[test]
     fn test_compute_stock_without_history() {
-        let mut db = crate::test_utils::init_test_with_fixture();
+        let db = crate::test_utils::init_test_with_fixture();
         let mut storage = chimitheque_types::storage::Storage::default();
         storage.product.product_id = Some(SODIUM_CHLORIDE);
         storage.person.person_id = Some(3);
@@ -172,12 +173,17 @@ mod tests {
         });
 
         // Created, then updated twice: two history rows.
-        let storage_ids =
-            crate::storage::create_update_storage(&mut db, storage.clone(), 1, false).unwrap();
+        let storage_ids = in_transaction(&db, |db_transaction| {
+            crate::storage::create_update_storage(db_transaction, storage.clone(), 1, false)
+        })
+        .unwrap();
         storage.storage_id = Some(storage_ids[0]);
         for quantity in [2.0, 3.0] {
             storage.storage_quantity = Some(quantity);
-            crate::storage::create_update_storage(&mut db, storage.clone(), 1, false).unwrap();
+            in_transaction(&db, |db_transaction| {
+                crate::storage::create_update_storage(db_transaction, storage.clone(), 1, false)
+            })
+            .unwrap();
         }
 
         assert_stock(
