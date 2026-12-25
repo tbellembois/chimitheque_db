@@ -2,14 +2,14 @@
 
 First read and follow the global instructions in the [`AGENTS.md`](../chimitheque/AGENTS.md) file.
 
-This `rust` crate is the SQLite database layer of the [`Chimithèque`](https://github.com/chimitheque/gochimitheque) application.\
+This `rust` crate is the SQLite database layer of the [`Chimithèque`](https://github.com/chimitheque/gochimitheque) application.
 
 ## Specific project instructions
 
 - The unit tests of a module are in its _tests.rs file, e.g. storage_tests.rs for storage.rs.
 - The data is validated by the chimitheque_types crate, triggered by the chimitheque_back handlers, before reaching this crate. chimitheque_back is the only program that writes to the database: it runs the checks of a request and its write in the same transaction, which the write functions of this crate take from their caller. This crate assumes correct data.
 - The database schema (src/resources/shema.sql) checks the structure of the data only: types (STRICT), primary keys, NOT NULL, foreign keys, uniqueness, the allowed values of the enumerations and booleans, the shape of a permission and the rows that can not refer to themselves. The other rules (formats, ranges, rules across rows) are checked in the Rust code, not in the schema; the rules across rows are listed in test_utils::RULES. The schema never modifies the data: no triggers; "on delete" statements and column defaults are allowed.
-- The data of the previous version is converted to the rules of chimitheque_types and chimitheque_back by the [`chimitheque_migrate`](../chimitheque_migrate) crate, which checks them with chimitheque_types and test_utils::RULES: keep RULES public, behind the `test-utils` feature.
+- A database of the previous version is migrated by the chimitheque_migrate crate (../chimitheque_migrate): its migration.sql converts the data to the rules of chimitheque_types and chimitheque_back, then it checks the migrated data with chimitheque_types and test_utils::RULES. When the schema or a rule changes, update chimitheque_migrate too. Keep test_utils::RULES public, behind the `test-utils` feature.
 - A database error means a check is missing in the Rust code: add the check instead of handling the error.
 - The base data comes from chimitheque_defines (populate_db_with_base_data). The test data is src/resources/test_fixture.sql, loaded on top of the base data by test_utils::init_test_with_fixture, with the foreign keys on: every test starts from it. Add the data a new test needs to the fixture, and keep its description, at the top of the file, up to date.
 - Queries are built with sea-query. Table and column names written into SQL with format! must be fixed identifiers, never user input.
