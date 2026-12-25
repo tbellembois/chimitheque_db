@@ -35,24 +35,24 @@ too_many_lines = "allow"
 test-utils = ["dep:env_logger"]
 
 [dependencies]
-chrono = { version = "0.4.44", default-features = false, features = ["serde"] }
+chrono = { version = "0.4.46", default-features = false, features = ["serde"] }
 csv = { version = "1.4.0", default-features = false }
-env_logger = { version = "0.11.10", default-features = false, optional = true }
-log = { version = "0.4.29", default-features = false }
+env_logger = { version = "0.11.13", default-features = false, optional = true }
+log = { version = "0.4.35", default-features = false }
 qrcode-png = { version = "0.4.1", default-features = false }
-regex = { version = "1.13.1", default-features = false, features = ["std", "unicode"] }
+regex = { version = "1.13.2", default-features = false, features = ["std", "unicode"] }
 rusqlite = { version = "0.38.0", default-features = false, features = ["bundled", "functions"] }
-sea-query = { version = "1.0.1", default-features = false, features = ["derive", "backend-sqlite"] }
+sea-query = { version = "1.0.2", default-features = false, features = ["derive", "backend-sqlite"] }
 sea-query-rusqlite = { version = "0.8.0", default-features = false }
-serde = { version = "1.0.228", default-features = false , features = ["derive"] }
-serde_json = { version = "1.0.149", default-features = false }
+serde = { version = "1.0.230", default-features = false, features = ["derive"] }
+serde_json = { version = "1.0.157", default-features = false }
 
 chimitheque_types = { git = "https://github.com/tbellembois/chimitheque_types.git", branch = "main" }
 chimitheque_traits = { git = "https://github.com/tbellembois/chimitheque_traits.git", branch = "main" }
 chimitheque_defines = { git = "https://github.com/tbellembois/chimitheque_defines.git", branch = "main" }
 
 [dev-dependencies]
-env_logger = { version = "0.11.10", default-features = false }
+env_logger = { version = "0.11.13", default-features = false }
 
 [patch."https://github.com/tbellembois/chimitheque_defines.git"]
 chimitheque_defines = { path = "../chimitheque_defines" }
