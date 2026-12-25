@@ -2,13 +2,13 @@
 
 Database layer of [Chimithèque](https://github.com/tbellembois/chimitheque_back), a management application for chemical products, biological reagents and laboratory consumables.
 
-It reads and writes the SQLite database with [sea-query](https://github.com/SeaQL/sea-query). The data is validated by [chimitheque_types](https://github.com/tbellembois/chimitheque_types) before being saved here: the database schema is the last safety net.
+It reads and writes the SQLite database with [sea-query](https://github.com/SeaQL/sea-query). The data is validated by [chimitheque_types](https://github.com/tbellembois/chimitheque_types) and the [chimitheque_back](https://github.com/tbellembois/chimitheque_back) handlers, the only writer, before being saved here: the database schema checks the structure of the data (types, keys, foreign keys, uniqueness, allowed values).
 
 ## SQLite regex functions
 
-The REGEXP checks of the schema and the barcode generation use two SQL functions, registered on each connection by `init::register_regex_functions` (`connect` and `connect_test` call it), with the syntax of the [regex](https://docs.rs/regex) crate: `regexp(pattern, text)`, called by `text REGEXP pattern`, and `regex_capture(pattern, text, group)`. No SQLite extension is loaded.
+The barcode generation uses two SQL functions, registered on each connection by `init::register_regex_functions` (`connect` and `connect_test` call it), with the syntax of the [regex](https://docs.rs/regex) crate: `regexp(pattern, text)`, called by `text REGEXP pattern`, and `regex_capture(pattern, text, group)`. No SQLite extension is loaded.
 
-The `sqlite3` command line tool does not have them: to run `migration.sql` by hand, load `src/extensions/regexp.so` first (`.load src/extensions/regexp.so`), the `regexp` extension of [sqlean](https://github.com/nalgeon/sqlean) 0.30.0 (linux-x64, MIT license), with PCRE2 patterns. The patterns of the schema give the same results with both.
+The `sqlite3` command line tool does not have them: to run `migration.sql` by hand, load `src/extensions/regexp.so` first (`.load src/extensions/regexp.so`), the `regexp` extension of [sqlean](https://github.com/nalgeon/sqlean) 0.30.0 (linux-x64, MIT license), with PCRE2 patterns. The patterns of the migration give the same results with both.
 
 ## Resources
 

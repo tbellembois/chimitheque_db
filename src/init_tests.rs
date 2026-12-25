@@ -91,47 +91,20 @@ mod tests {
         db_connection
             .execute_batch(
                 "INSERT INTO name (name_id, name_label) VALUES (1, 'ETHANOL');
-                 INSERT INTO person (person_id, person_email) VALUES (1, 'admin@example.com');
-                 INSERT INTO producer (producer_id, producer_label) VALUES (1, 'P');
-                 INSERT INTO producer_ref (producer_ref_id, producer_ref_label, producer) VALUES (1, 'REF', 1);",
+                 INSERT INTO person (person_id, person_email) VALUES (1, 'admin@example.com');",
             )
             .unwrap();
 
-        let insert = |product_id: i64, product_type: &str, producer_ref: Option<i64>| {
+        let insert = |product_id: i64, product_type: &str| {
             db_connection.execute(
-                "INSERT INTO product (product_id, product_type, name, person, producer_ref)
-                 VALUES (?1, ?2, 1, 1, ?3)",
-                params![product_id, product_type, producer_ref],
+                "INSERT INTO product (product_id, product_type, name, person) VALUES (?1, ?2, 1, 1)",
+                params![product_id, product_type],
             )
         };
-        for (product_id, product_type, producer_ref) in [
-            (1, "chem", None),
-            (2, "chem", Some(1)),
-            (3, "bio", Some(1)),
-            (4, "cons", Some(1)),
-        ] {
-            insert(product_id, product_type, producer_ref).unwrap();
+        for (product_id, product_type) in [(1, "chem"), (2, "bio"), (3, "cons")] {
+            insert(product_id, product_type).unwrap();
         }
-        // Biological products and consumables need a producer reference.
-        for (product_id, product_type) in [(5, "bio"), (6, "cons")] {
-            let error = insert(product_id, product_type, None).unwrap_err();
-            assert!(
-                error.to_string().contains("CHECK constraint failed"),
-                "{product_type}: {error}"
-            );
-        }
-        let error = db_connection
-            .execute(
-                "UPDATE product SET producer_ref = NULL WHERE product_id = 3",
-                [],
-            )
-            .unwrap_err();
-        assert!(
-            error.to_string().contains("CHECK constraint failed"),
-            "{error}"
-        );
-
-        let error = insert(7, "xyz", None).unwrap_err();
+        let error = insert(4, "xyz").unwrap_err();
         assert!(
             error.to_string().contains("CHECK constraint failed"),
             "{error}"
@@ -190,11 +163,6 @@ mod tests {
         let db_connection = constraints_db();
         let check = "CHECK constraint failed";
         for sql in [
-            // Empty labels.
-            "INSERT INTO name (name_label) VALUES ('')",
-            "INSERT INTO tag (tag_label) VALUES ('')",
-            "INSERT INTO person (person_email) VALUES ('')",
-            "INSERT INTO store_location (store_location_name, entity) VALUES ('', 1)",
             // Booleans.
             "UPDATE product SET product_restricted = 2 WHERE product_id = 1",
             "INSERT INTO store_location (store_location_name, entity, store_location_can_store) VALUES ('a', 1, -1)",
@@ -210,28 +178,10 @@ mod tests {
             "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'r', 'products')",
             "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'w', 'products', 1)",
             "INSERT INTO permission (person, permission_name, permission_item) VALUES (1, 'w', 'rproducts')",
-            // Ranges.
-            "UPDATE product SET product_molecular_weight = 0 WHERE product_id = 1",
-            "UPDATE product SET product_number_per_carton = 0 WHERE product_id = 1",
-            "UPDATE product SET product_concentration = -1 WHERE product_id = 1",
-            "INSERT INTO unit (unit_label, unit_type, unit_multiplier) VALUES ('x', 'quantity', 0)",
-            // Own parent.
+            // Rows referring to themselves.
             "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location) VALUES (5, 'a', 1, 5)",
-            // A name not in uppercase.
-            "INSERT INTO name (name_label) VALUES ('Water')",
-            // An optional text empty or not trimmed.
-            "UPDATE product SET product_remark = '' WHERE product_id = 1",
-            "UPDATE product SET product_remark = ' a remark' WHERE product_id = 1",
-            "UPDATE entity SET entity_description = 'a lab ' WHERE entity_id = 1",
-            // An email not trimmed or not lowercased.
-            "INSERT INTO person (person_email) VALUES ('User@example.com')",
-            "INSERT INTO person (person_email) VALUES (' user@example.com')",
-            // A value without its unit.
-            "UPDATE product SET product_molecular_weight = 46.07 WHERE product_id = 1",
-            "UPDATE product SET product_temperature = 4 WHERE product_id = 1",
-            "UPDATE product SET product_concentration = 1 WHERE product_id = 1",
-            "INSERT INTO storage (storage_quantity, product, store_location) VALUES (1, 1, 1)",
-            "INSERT INTO storage (storage_concentration, product, store_location) VALUES (1, 1, 1)",
+            "INSERT INTO unit (unit_id, unit_label, unit_type, unit) VALUES (5, 'x', 'quantity', 5)",
+            "INSERT INTO storage (storage_id, product, store_location, storage) VALUES (5, 1, 1, 5)",
         ] {
             assert_rejected(&db_connection, sql, check);
         }
@@ -367,404 +317,6 @@ mod tests {
         assert_eq!(count_admins(&db_connection), 1);
     }
 
-    #[test]
-    fn storage_is_in_a_store_location_that_can_store() {
-        let db_connection = constraints_db();
-        let rejected = "the store location can not store";
-        db_connection
-            .execute_batch(
-                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store)
-                    VALUES (1, 'shelf', 1, 1), (2, 'room', 1, 0);
-                 INSERT INTO storage (storage_id, product, store_location) VALUES (1, 1, 1);",
-            )
-            .unwrap();
-
-        // A new storage, or a storage moved, in the room.
-        assert_rejected(
-            &db_connection,
-            "INSERT INTO storage (product, store_location) VALUES (1, 2)",
-            rejected,
-        );
-        assert_rejected(
-            &db_connection,
-            "UPDATE storage SET store_location = 2 WHERE storage_id = 1",
-            rejected,
-        );
-
-        // The shelf can not store any more: its storage stays, is updated, and
-        // gets history rows; new storages are refused.
-        db_connection
-            .execute_batch(
-                "UPDATE store_location SET store_location_can_store = 0 WHERE store_location_id = 1;
-                 UPDATE storage SET store_location = 1, storage_comment = 'kept' WHERE storage_id = 1;
-                 INSERT INTO storage (product, store_location, storage) VALUES (1, 1, 1);",
-            )
-            .unwrap();
-        assert_rejected(
-            &db_connection,
-            "INSERT INTO storage (product, store_location) VALUES (1, 1)",
-            rejected,
-        );
-    }
-
-    #[test]
-    fn units_have_the_type_of_their_value() {
-        let db_connection = constraints_db();
-        db_connection
-            .execute_batch(
-                "INSERT INTO unit (unit_id, unit_label, unit_type) VALUES
-                    (1, 'L', 'quantity'), (2, '%', 'concentration'), (3, '°C', 'temperature'),
-                    (4, 'g/mol', 'molecular_weight');
-                 INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store)
-                    VALUES (1, 'shelf', 1, 1);
-                 INSERT INTO storage (storage_id, storage_quantity, unit_quantity, storage_concentration,
-                    unit_concentration, product, store_location) VALUES (1, 1, 1, 1, 2, 1, 1);
-                 UPDATE product SET product_molecular_weight = 46.07, unit_molecular_weight = 4,
-                    product_temperature = 4, unit_temperature = 3, product_concentration = 1,
-                    unit_concentration = 2 WHERE product_id = 1;",
-            )
-            .unwrap();
-
-        for (sql, expected) in [
-            (
-                "INSERT INTO storage (storage_quantity, unit_quantity, product, store_location) VALUES (1, 2, 1, 1)",
-                "unit_quantity must be a quantity unit",
-            ),
-            (
-                "INSERT INTO storage (storage_concentration, unit_concentration, product, store_location) VALUES (1, 1, 1, 1)",
-                "unit_concentration must be a concentration unit",
-            ),
-            (
-                "UPDATE storage SET unit_quantity = 3 WHERE storage_id = 1",
-                "unit_quantity must be a quantity unit",
-            ),
-            (
-                "UPDATE storage SET unit_concentration = 1 WHERE storage_id = 1",
-                "unit_concentration must be a concentration unit",
-            ),
-            (
-                "INSERT INTO product (product_type, name, product_temperature, unit_temperature) VALUES ('chem', 1, 4, 2)",
-                "unit_temperature must be a temperature unit",
-            ),
-            (
-                "UPDATE product SET unit_molecular_weight = 1 WHERE product_id = 1",
-                "unit_molecular_weight must be a molecular weight unit",
-            ),
-            (
-                "UPDATE product SET unit_temperature = 1 WHERE product_id = 1",
-                "unit_temperature must be a temperature unit",
-            ),
-            (
-                "UPDATE product SET unit_concentration = 4 WHERE product_id = 1",
-                "unit_concentration must be a concentration unit",
-            ),
-        ] {
-            assert_rejected(&db_connection, sql, expected);
-        }
-    }
-
-    #[test]
-    fn store_location_stays_in_its_entity_with_its_parent_and_not_inside_itself() {
-        let db_connection = constraints_db();
-        db_connection
-            .execute_batch(
-                "INSERT INTO entity (entity_id, entity_name) VALUES (2, 'other lab');
-                 INSERT INTO store_location (store_location_id, store_location_name, entity, store_location)
-                    VALUES (1, 'room', 1, NULL), (2, 'shelf', 1, 1), (3, 'box', 1, 2), (4, 'other room', 2, NULL);",
-            )
-            .unwrap();
-
-        for (sql, expected) in [
-            (
-                "INSERT INTO store_location (store_location_name, entity, store_location) VALUES ('a', 2, 1)",
-                "the parent store location must be in the same entity",
-            ),
-            (
-                "UPDATE store_location SET store_location = 4 WHERE store_location_id = 2",
-                "the parent store location must be in the same entity",
-            ),
-            (
-                "UPDATE store_location SET entity = 2 WHERE store_location_id = 3",
-                "a store location can not be moved to another entity",
-            ),
-            (
-                "UPDATE store_location SET store_location = NULL, entity = 2 WHERE store_location_id = 2",
-                "a store location can not be moved to another entity",
-            ),
-            // The room in its box, or in its shelf.
-            (
-                "UPDATE store_location SET store_location = 3 WHERE store_location_id = 1",
-                "the parent store location is inside this store location",
-            ),
-            (
-                "UPDATE store_location SET store_location = 2 WHERE store_location_id = 1",
-                "the parent store location is inside this store location",
-            ),
-        ] {
-            assert_rejected(&db_connection, sql, expected);
-        }
-
-        // Moved in its entity, or out of its parent.
-        db_connection
-            .execute_batch(
-                "UPDATE store_location SET store_location = 1 WHERE store_location_id = 3;
-                 UPDATE store_location SET store_location = NULL WHERE store_location_id = 2;",
-            )
-            .unwrap();
-    }
-
-    #[test]
-    fn people_follow_the_rules_of_their_roles() {
-        // 1 is a member of entity 1, 2 an admin, 3 the manager of entity 2,
-        // with a storages permission on entity 1.
-        let db_connection = constraints_db();
-        db_connection
-            .execute_batch(
-                "INSERT INTO entity (entity_id, entity_name) VALUES (2, 'other lab');
-                 INSERT INTO person (person_id, person_email) VALUES (2, 'root@example.com'), (3, 'manager@example.com');
-                 INSERT INTO admin (admin_person_id) VALUES (2);
-                 INSERT INTO personentities (personentities_person_id, personentities_entity_id) VALUES (3, 1), (3, 2);
-                 INSERT INTO entitypeople (entitypeople_entity_id, entitypeople_person_id) VALUES (2, 3);
-                 INSERT INTO permission (person, permission_name, permission_item, permission_entity)
-                    VALUES (1, 'w', 'products', NULL), (3, 'r', 'storages', 1);",
-            )
-            .unwrap();
-
-        for (sql, expected) in [
-            // An admin has no entity, manages no entity and has no permission.
-            (
-                "INSERT INTO personentities (personentities_person_id, personentities_entity_id) VALUES (2, 1)",
-                "an admin has no entity",
-            ),
-            (
-                "INSERT INTO entitypeople (entitypeople_entity_id, entitypeople_person_id) VALUES (1, 2)",
-                "an admin can not be the manager of an entity",
-            ),
-            (
-                "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (2, 'r', 'rproducts', NULL)",
-                "an admin has no permission",
-            ),
-            (
-                "INSERT INTO admin (admin_person_id) VALUES (1)",
-                "an admin has no entity",
-            ),
-            (
-                "DELETE FROM person WHERE person_id = 2",
-                "an admin can not be deleted",
-            ),
-            // A manager is a member of the entities they manage, and only has
-            // storages permissions, on the entities they do not manage.
-            (
-                "DELETE FROM personentities WHERE personentities_person_id = 3 AND personentities_entity_id = 2",
-                "a manager is a member of the entities they manage",
-            ),
-            (
-                "INSERT INTO entitypeople (entitypeople_entity_id, entitypeople_person_id) VALUES (2, 1)",
-                "a manager is a member of the entities they manage",
-            ),
-            (
-                "INSERT INTO entitypeople (entitypeople_entity_id, entitypeople_person_id) VALUES (1, 3)",
-                "a manager only has storages permissions",
-            ),
-            (
-                "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (3, 'w', 'products', NULL)",
-                "a manager only has storages permissions",
-            ),
-            (
-                "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (3, 'r', 'storages', 2)",
-                "a manager only has storages permissions",
-            ),
-            // A person has no permission outside their entities.
-            (
-                "INSERT INTO permission (person, permission_name, permission_item, permission_entity) VALUES (1, 'r', 'storages', 2)",
-                "a person has no permission outside their entities",
-            ),
-            (
-                "DELETE FROM personentities WHERE personentities_person_id = 3 AND personentities_entity_id = 1",
-                "a person has no permission outside their entities",
-            ),
-            // The last entity of a person with a products permission.
-            (
-                "DELETE FROM personentities WHERE personentities_person_id = 1",
-                "a person has no permission outside their entities",
-            ),
-        ] {
-            assert_rejected(&db_connection, sql, expected);
-        }
-
-        // A manager is deleted with their memberships, managed entities and
-        // permissions.
-        db_connection
-            .execute_batch("DELETE FROM person WHERE person_id = 3")
-            .unwrap();
-    }
-
-    #[test]
-    fn storage_history_rows_belong_to_a_current_storage() {
-        let db_connection = constraints_db();
-        db_connection
-            .execute_batch(
-                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store)
-                    VALUES (1, 'shelf', 1, 1);
-                 INSERT INTO storage (storage_id, product, store_location, storage)
-                    VALUES (1, 1, 1, NULL), (2, 1, 1, 1), (3, 1, 1, NULL), (4, 1, 1, NULL);
-                 INSERT INTO borrowing (person, borrower, storage) VALUES (1, 1, 4);",
-            )
-            .unwrap();
-
-        for (sql, expected) in [
-            (
-                "INSERT INTO storage (product, store_location, storage) VALUES (1, 1, 2)",
-                "a storage history row belongs to a current storage",
-            ),
-            (
-                "UPDATE storage SET storage = 2 WHERE storage_id = 3",
-                "a storage history row belongs to a current storage",
-            ),
-            (
-                "UPDATE storage SET storage = 3 WHERE storage_id = 1",
-                "a storage with history rows can not be a history row",
-            ),
-            (
-                "UPDATE storage SET storage = 3 WHERE storage_id = 4",
-                "a storage history row can not be borrowed",
-            ),
-            (
-                "INSERT INTO borrowing (person, borrower, storage) VALUES (1, 1, 2)",
-                "a storage history row can not be borrowed",
-            ),
-            (
-                "UPDATE borrowing SET storage = 2 WHERE storage = 4",
-                "a storage history row can not be borrowed",
-            ),
-        ] {
-            assert_rejected(&db_connection, sql, expected);
-        }
-    }
-
-    #[test]
-    fn storage_is_lent_unarchived_to_a_person_of_its_entity() {
-        // Storage 1 in entity 1, of which person 1 is a member, storage 2
-        // archived; person 2 is a member of entity 2, person 3 an admin.
-        let db_connection = constraints_db();
-        db_connection
-            .execute_batch(
-                "INSERT INTO entity (entity_id, entity_name) VALUES (2, 'other lab');
-                 INSERT INTO person (person_id, person_email) VALUES (2, 'other@example.com'), (3, 'root@example.com');
-                 INSERT INTO personentities (personentities_person_id, personentities_entity_id) VALUES (2, 2);
-                 INSERT INTO admin (admin_person_id) VALUES (3);
-                 INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store)
-                    VALUES (1, 'shelf', 1, 1);
-                 INSERT INTO storage (storage_id, product, store_location, storage_archive)
-                    VALUES (1, 1, 1, 0), (2, 1, 1, 1), (3, 1, 1, 0);
-                 INSERT INTO borrowing (person, borrower, storage) VALUES (1, 1, 1), (1, 3, 3);",
-            )
-            .unwrap();
-
-        for (sql, expected) in [
-            (
-                "INSERT INTO borrowing (person, borrower, storage) VALUES (1, 1, 2)",
-                "an archived storage can not be borrowed",
-            ),
-            (
-                "UPDATE borrowing SET storage = 2 WHERE storage = 1",
-                "an archived storage can not be borrowed",
-            ),
-            (
-                "UPDATE borrowing SET borrower = 2 WHERE storage = 1",
-                "the borrower is not a person of the entity of the storage",
-            ),
-        ] {
-            assert_rejected(&db_connection, sql, expected);
-        }
-
-        // Archived, or its borrower out of its entity, once lent: kept.
-        db_connection
-            .execute_batch(
-                "UPDATE storage SET storage_archive = 1 WHERE storage_id = 1;
-                 DELETE FROM personentities WHERE personentities_person_id = 1;",
-            )
-            .unwrap();
-    }
-
-    #[test]
-    fn storage_exit_date_is_not_before_entry_date() {
-        let db_connection = constraints_db();
-        db_connection
-            .execute(
-                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store) VALUES (1, 'shelf', 1, 1)",
-                [],
-            )
-            .unwrap();
-        let insert = |entry: Option<i64>, exit: Option<i64>| {
-            db_connection.execute(
-                "INSERT INTO storage (storage_entry_date, storage_exit_date, product, store_location) VALUES (?1, ?2, 1, 1)",
-                params![entry, exit],
-            )
-        };
-        insert(Some(100), Some(200)).unwrap();
-        insert(Some(100), Some(100)).unwrap();
-        insert(None, Some(100)).unwrap();
-        insert(Some(100), None).unwrap();
-        let error = insert(Some(200), Some(100)).unwrap_err();
-        assert!(
-            error.to_string().contains("CHECK constraint failed"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn storage_expiration_date_is_not_before_entry_date() {
-        let db_connection = constraints_db();
-        db_connection
-            .execute(
-                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store) VALUES (1, 'shelf', 1, 1)",
-                [],
-            )
-            .unwrap();
-        let insert = |entry: Option<i64>, expiration: Option<i64>| {
-            db_connection.execute(
-                "INSERT INTO storage (storage_entry_date, storage_expiration_date, product, store_location) VALUES (?1, ?2, 1, 1)",
-                params![entry, expiration],
-            )
-        };
-        insert(Some(100), Some(200)).unwrap();
-        insert(Some(100), Some(100)).unwrap();
-        insert(None, Some(100)).unwrap();
-        insert(Some(100), None).unwrap();
-        let error = insert(Some(200), Some(100)).unwrap_err();
-        assert!(
-            error.to_string().contains("CHECK constraint failed"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn storage_opening_date_is_not_before_entry_date() {
-        let db_connection = constraints_db();
-        db_connection
-            .execute(
-                "INSERT INTO store_location (store_location_id, store_location_name, entity, store_location_can_store) VALUES (1, 'shelf', 1, 1)",
-                [],
-            )
-            .unwrap();
-        let insert = |entry: Option<i64>, opening: Option<i64>| {
-            db_connection.execute(
-                "INSERT INTO storage (storage_entry_date, storage_opening_date, product, store_location) VALUES (?1, ?2, 1, 1)",
-                params![entry, opening],
-            )
-        };
-        insert(Some(100), Some(200)).unwrap();
-        insert(Some(100), Some(100)).unwrap();
-        insert(None, Some(100)).unwrap();
-        insert(Some(100), None).unwrap();
-        let error = insert(Some(200), Some(100)).unwrap_err();
-        assert!(
-            error.to_string().contains("CHECK constraint failed"),
-            "{error}"
-        );
-    }
-
     /// Data of the previous version, on top of its base data (person 1, the
     /// admin, manager and member of the sample entity 1):
     /// - 2 manager of entity 2 and member of entity 3, 3 to 5 and 7 members, 6
@@ -817,8 +369,8 @@ mod tests {
         INSERT INTO supplier (supplier_id, supplier_label) VALUES (900, 'S'), (901, 'S ');
         INSERT INTO tag (tag_id, tag_label) VALUES (900, 'solvent'), (901, ' solvent '), (902, 'solvent ');
         INSERT INTO casnumber (casnumber_id, casnumber_label, casnumber_cmr) VALUES
-            (90000, '999-99-9', 'C1A'), (90001, ' 999-99-9', 'M2'), (90002, '999-99-9 ', 'C1A'),
-            (90003, 'not a CAS', NULL), (90004, '888-88-8', 'bad codes');
+            (90000, '999-99-5', 'C1A'), (90001, ' 999-99-5', 'M2'), (90002, '999-99-5 ', 'C1A'),
+            (90003, 'not a CAS', NULL), (90004, '888-88-0', 'bad codes');
         INSERT INTO product (product_id, person, name, producerref, casnumber) VALUES
             (8, 1, 4, 2, 90002), (9, 1, 1, NULL, 90001), (10, 1, 2, NULL, 90003);
         INSERT INTO hazardstatement (hazardstatement_id, hazardstatement_label, hazardstatement_reference, hazardstatement_cmr) VALUES
@@ -1081,7 +633,7 @@ mod tests {
                 "SELECT product_id || ' ' || name || ' ' || IFNULL(cas_number_label, '-') FROM product
                  LEFT JOIN cas_number ON cas_number_id = cas_number WHERE product_id >= 8 ORDER BY product_id"
             ),
-            ["8 1 999-99-9", "9 1 999-99-9", "10 2 -"]
+            ["8 1 999-99-5", "9 1 999-99-5", "10 2 -"]
         );
 
         // A CAS number or a hazard statement merged gets the CMR codes of its
@@ -1153,5 +705,22 @@ mod tests {
             rows("SELECT user_version || '' FROM pragma_user_version"),
             ["10"]
         );
+
+        // The schema only checks the structure: the migrated data follows the
+        // rules of chimitheque_back across rows, and the rules of
+        // chimitheque_types on the values, checked by sanitize, which fails on
+        // the first invalid row. The CAS numbers are copied with a valid
+        // format, but their check digit is not checked by the migration:
+        // 194-55-6, of the base data of the previous version, is reported.
+        assert_eq!(crate::test_utils::broken_rules(&db), Vec::<&str>::new());
+        assert_eq!(
+            crate::sanitize::sanitize(&mut db, false)
+                .unwrap_err()
+                .to_string(),
+            "cas_number 365: cas_number_label: check digit does not match"
+        );
+        db.execute("DELETE FROM cas_number WHERE cas_number_id = 365", [])
+            .unwrap();
+        crate::sanitize::sanitize(&mut db, false).unwrap();
     }
 }

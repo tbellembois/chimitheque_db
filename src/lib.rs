@@ -2,8 +2,9 @@
 //! products, biological reagents and laboratory consumables.
 //!
 //! It reads and writes the `SQLite` database. The data is validated by
-//! `chimitheque_types` before being saved here: the database schema is the
-//! last safety net.
+//! `chimitheque_types` and the `chimitheque_back` handlers, the only writer,
+//! before being saved here: the database schema checks the structure of the
+//! data (types, keys, foreign keys, uniqueness, allowed values).
 //!
 //! The write functions take the transaction of their caller, who commits it:
 //! `chimitheque_back` runs the checks of a request and its write in the same

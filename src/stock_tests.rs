@@ -39,8 +39,8 @@ mod tests {
     }
 
     // Gives new.user (6), who has no entity, only the given permissions, as
-    // (name, item, entity) tuples: saved before the rules of the schema, which
-    // refuse them now.
+    // (name, item, entity) tuples, saved directly: chimitheque_back would
+    // refuse them.
     fn set_permissions(db: &Connection, permissions: &[(&str, &str, Option<u64>)]) {
         let inserts: Vec<String> = permissions
             .iter()
@@ -52,13 +52,11 @@ mod tests {
                 )
             })
             .collect();
-        crate::test_utils::execute_before_the_rules(
-            db,
-            &format!(
-                "DELETE FROM permission WHERE person = 6; {}",
-                inserts.join(" ")
-            ),
-        );
+        db.execute_batch(&format!(
+            "DELETE FROM permission WHERE person = 6; {}",
+            inserts.join(" ")
+        ))
+        .unwrap();
     }
 
     // The stock lines as (store location, unit label, quantity) tuples, sorted.
@@ -226,10 +224,8 @@ mod tests {
 
         // An admin, with permissions on Chemistry and Biology: each storage is
         // counted once.
-        crate::test_utils::execute_before_the_rules(
-            &db,
-            "INSERT INTO admin (admin_person_id) VALUES (6)",
-        );
+        db.execute_batch("INSERT INTO admin (admin_person_id) VALUES (6)")
+            .unwrap();
         set_permissions(
             &db,
             &[("w", "storages", Some(1)), ("r", "storages", Some(2))],

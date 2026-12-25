@@ -18,8 +18,7 @@ use ::regex::Regex;
 ///   without one.
 ///
 /// A NULL `text` gives NULL. The compiled pattern is cached by `SQLite` for
-/// the statement. The functions are deterministic and innocuous: the schema
-/// can use them in its CHECK constraints.
+/// the statement. The functions are deterministic and innocuous.
 ///
 /// # Errors
 ///
@@ -74,9 +73,8 @@ thread_local! {
 }
 
 /// The compiled pattern, the first argument of the function. The compiled
-/// patterns are cached by thread, as `SQLite` does not keep its auxiliary data
-/// from one row to the next in a CHECK constraint: the schema compiles each of
-/// its patterns once.
+/// patterns are cached by thread, as `SQLite` does not always keep its
+/// auxiliary data from one row to the next: each pattern is compiled once.
 fn cached_regex(ctx: &Context<'_>) -> Result<Arc<Regex>, rusqlite::Error> {
     let pattern = ctx.get_raw(0).as_str().map_err(|error| {
         rusqlite::Error::UserFunctionError(format!("the pattern is not a text: {error}").into())

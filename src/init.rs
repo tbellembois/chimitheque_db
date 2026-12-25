@@ -210,8 +210,7 @@ pub fn populate_db_with_base_data(
         (),
     )?;
     // Person 1 is an admin: made one again if needed, without the entities
-    // and permissions an admin can not have. The trigger checking a new admin
-    // runs before a conflict is ignored: nothing is inserted if it is one.
+    // and permissions an admin can not have.
     let is_admin: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM admin WHERE admin_person_id = 1)",
         [],

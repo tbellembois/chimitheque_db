@@ -21,9 +21,7 @@ mod tests {
     #[test]
     fn sanitize_cleans_every_table() {
         let mut db = crate::test_utils::init_test_with_fixture();
-        crate::test_utils::execute_before_the_rules(
-            &db,
-            "UPDATE cas_number SET cas_number_label = ' 7732-18-5 ', cas_number_cmr = ' ' WHERE cas_number_label = '7732-18-5';
+        db.execute_batch("UPDATE cas_number SET cas_number_label = ' 7732-18-5 ', cas_number_cmr = ' ' WHERE cas_number_label = '7732-18-5';
              UPDATE name SET name_label = ' ethyl alcohol ' WHERE name_id = 7;
              UPDATE empirical_formula SET empirical_formula_label = 'OC3H6' WHERE empirical_formula_id = 4;
              UPDATE tag SET tag_label = ' ' || tag_label || ' ' WHERE tag_id = 1;
@@ -35,8 +33,7 @@ mod tests {
              UPDATE store_location SET store_location_name = ' Freezer ', store_location_color = '' WHERE store_location_id = 7;
              UPDATE product SET product_remark = ' a remark ', product_msds = ' ' WHERE product_id = 1;
              UPDATE storage SET storage_comment = ' a comment ', storage_batch_number = '' WHERE storage_id = 1;
-             UPDATE borrowing SET borrowing_comment = '  ' WHERE borrowing_id = 1;",
-        );
+             UPDATE borrowing SET borrowing_comment = '  ' WHERE borrowing_id = 1;").unwrap();
         let tag = text(&db, "SELECT trim(tag_label) FROM tag WHERE tag_id = 1");
         let hazard_statement = text(
             &db,
@@ -125,10 +122,8 @@ mod tests {
     #[test]
     fn sanitize_keeps_a_row_sanitized_into_another() {
         let mut db = crate::test_utils::init_test_with_fixture();
-        crate::test_utils::execute_before_the_rules(
-            &db,
-            "UPDATE name SET name_label = 'water ' WHERE name_id = 7",
-        );
+        db.execute_batch("UPDATE name SET name_label = 'water ' WHERE name_id = 7")
+            .unwrap();
 
         assert!(sanitize(&mut db, false).is_err());
 
@@ -142,11 +137,8 @@ mod tests {
     #[test]
     fn sanitize_invalid_row() {
         let mut db = crate::test_utils::init_test_with_fixture();
-        crate::test_utils::execute_before_the_rules(
-            &db,
-            "UPDATE cas_number SET cas_number_label = ' 1-2-3 ' WHERE cas_number_label = '7732-18-5';
-             UPDATE name SET name_label = ' ethyl alcohol ' WHERE name_id = 7;",
-        );
+        db.execute_batch("UPDATE cas_number SET cas_number_label = ' 1-2-3 ' WHERE cas_number_label = '7732-18-5';
+             UPDATE name SET name_label = ' ethyl alcohol ' WHERE name_id = 7;").unwrap();
         let name = "SELECT name_label FROM name WHERE name_id = 7";
 
         // Without skip_errors, nothing is saved.
@@ -168,7 +160,7 @@ mod tests {
 
     #[test]
     fn sanitize_reports_the_unit_types() {
-        // Saved before the rules of the schema, which refuse them now.
+        // Saved directly: chimitheque_back would refuse them.
         for sql in [
             // A quantity unit as the temperature unit of a product, or as the
             // concentration unit of a storage.
@@ -176,7 +168,7 @@ mod tests {
             "UPDATE storage SET storage_concentration = 1, unit_concentration = (SELECT unit_id FROM unit WHERE unit_label = 'mL') WHERE storage_id = 1",
         ] {
             let mut db = crate::test_utils::init_test_with_fixture();
-            crate::test_utils::execute_before_the_rules(&db, sql);
+            db.execute_batch(sql).unwrap();
 
             assert!(sanitize(&mut db, false).is_err(), "{sql}");
             // The row is kept, and the other rows sanitized.

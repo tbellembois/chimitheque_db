@@ -214,14 +214,12 @@ mod tests {
     fn test_manager_not_member_belongs_to_entity() {
         let db = crate::test_utils::init_test_with_fixture();
 
-        // A manager who is not a member any more, saved before the rules of
-        // the schema, still belongs to the entity.
-        crate::test_utils::execute_before_the_rules(
-            &db,
-            &format!(
-                "DELETE FROM personentities WHERE personentities_person_id = {CHEMISTRY_MANAGER}"
-            ),
-        );
+        // A manager who is not a member any more, saved directly
+        // (chimitheque_back would refuse it), still belongs to the entity.
+        db.execute_batch(&format!(
+            "DELETE FROM personentities WHERE personentities_person_id = {CHEMISTRY_MANAGER}"
+        ))
+        .unwrap();
         assert!(person_belongs_to_entity(&db, CHEMISTRY_MANAGER, Some(1)).unwrap());
     }
 }

@@ -1,9 +1,10 @@
 ATTACH DATABASE './storage.db' as 'Y';
 
--- The REGEXP checks of the schema run in this file, in the sqlite3 command line
--- tool: the sqlean regexp extension is loaded (.load src/extensions/regexp.so,
--- see README.md), and trusted in the schema.
-PRAGMA trusted_schema = ON;
+-- The formats are checked with REGEXP in this file, in the sqlite3 command line
+-- tool: load the sqlean regexp extension first (.load src/extensions/regexp.so,
+-- see README.md). The schema only checks the structure of the data: this file
+-- converts the data of the previous version to the rules of chimitheque_types
+-- and chimitheque_back.
 
 PRAGMA foreign_keys=off;
 
@@ -562,9 +563,8 @@ SELECT signalword_id,
 FROM Y.signalword
 WHERE signalword_id IN (SELECT new_id FROM signal_word_map);
 
--- The storages are copied before the store locations: the trigger refusing a
--- storage in a store location that can not store finds no store location, and
--- the storages of the previous version are kept wherever they are.
+-- The storages of the previous version are kept wherever they are, in a store
+-- location that can store or not.
 INSERT INTO storage (
 	storage_id,
 	storage_creation_date,
