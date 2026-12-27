@@ -329,6 +329,41 @@ mod tests {
             "Acros Organics"
         );
         assert_eq!(storage.storage_barecode.as_deref(), Some("CA2.1"));
+        assert_eq!(storage.product.product_type, ProductType::Chem);
+    }
+
+    #[test]
+    fn test_get_storages_loads_the_product_type() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // Storage 6 holds Bovine serum albumin, a biological product.
+        let filter = RequestFilter {
+            id: Some(6),
+            ..Default::default()
+        };
+        let (storages, _) = get_storages(&db, filter, 1).unwrap();
+        assert_eq!(storages[0].product.product_type, ProductType::Bio);
+    }
+
+    #[test]
+    fn test_get_storages_loads_the_borrowing() {
+        let db = crate::test_utils::init_test_with_fixture();
+
+        // Storage 1, read by chemistry.manager (2), who lent it to
+        // chemistry.user (3).
+        let filter = RequestFilter {
+            id: Some(1),
+            ..Default::default()
+        };
+        let (storages, _) = get_storages(&db, filter, 2).unwrap();
+        let borrowing = storages[0].borrowing.as_ref().unwrap();
+        assert_eq!(borrowing.person, 2);
+        assert_eq!(borrowing.storage, 1);
+        assert_eq!(borrowing.borrower.person_id, Some(3));
+        assert_eq!(
+            borrowing.borrowing_comment.as_deref(),
+            Some("practical work")
+        );
     }
 
     fn barecode_parts(

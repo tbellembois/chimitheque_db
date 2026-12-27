@@ -1,6 +1,7 @@
 use std::{
     fmt::{Display, Formatter},
     io::BufWriter,
+    str::FromStr,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -10,7 +11,7 @@ use chimitheque_types::sortorder::SortOrder;
 use chimitheque_types::{
     borrowing::Borrowing as BorrowingStruct, entity::Entity as EntityStruct, error::ParseError,
     name::Name as NameStruct, person::Person as PersonStruct, product::Product as ProductStruct,
-    requestfilter::RequestFilter, storage::Storage as StorageStruct,
+    producttype::ProductType, requestfilter::RequestFilter, storage::Storage as StorageStruct,
     storelocation::StoreLocation as StoreLocationStruct, supplier::Supplier as SupplierStruct,
     unit::Unit as UnitStruct,
 };
@@ -169,6 +170,7 @@ impl TryFrom<&Row<'_>> for StorageWrapper {
         let maybe_parent_storage: Option<u64> = row.get_unwrap("parent_storage_id");
         let maybe_borrowing: Option<u64> = row.get_unwrap("borrowing_id");
         let maybe_supplier: Option<u64> = row.get_unwrap("supplier_id");
+        let product_type_string: String = row.get_unwrap("product_type");
 
         let storage_creation_date_string: i64 = row.get_unwrap("storage_creation_date");
         let storage_creation_date = DateTime::from_timestamp(storage_creation_date_string, 0);
@@ -232,6 +234,7 @@ impl TryFrom<&Row<'_>> for StorageWrapper {
             },
             product: ProductStruct {
                 product_id: row.get_unwrap("product_id"),
+                product_type: ProductType::from_str(&product_type_string)?,
                 product_specificity: row.get_unwrap("product_specificity"),
                 name: NameStruct {
                     name_id: row.get_unwrap("name_id"),
@@ -276,12 +279,13 @@ impl TryFrom<&Row<'_>> for StorageWrapper {
             borrowing: maybe_borrowing.map(|_| BorrowingStruct {
                 borrowing_id: row.get_unwrap("borrowing_id"),
                 borrowing_comment: row.get_unwrap("borrowing_comment"),
+                person: row.get_unwrap("borrowing_person"),
+                storage: row.get_unwrap("storage_id"),
                 borrower: PersonStruct {
                     person_id: row.get_unwrap("borrower_person_id"),
                     person_email: row.get_unwrap("borrower_person_email"),
                     ..Default::default()
                 },
-                ..Default::default()
             }),
             ..Default::default() // storage_hc: row.get_unwrap("storage_hc"),
         }))
@@ -1099,6 +1103,7 @@ fn query_storages(
         .expr(Expr::col((Person::Table, Person::PersonEmail)))
         .expr(Expr::col((Product::Table, Product::ProductId)))
         .expr(Expr::col((Product::Table, Product::ProductSpecificity)))
+        .expr(Expr::col((Product::Table, Product::ProductType)))
         .expr(Expr::col((Name::Table, Name::NameId)))
         .expr(Expr::col((Name::Table, Name::NameLabel)))
         .expr(Expr::col((
@@ -1151,6 +1156,10 @@ fn query_storages(
         )
         .expr(Expr::col((Borrowing::Table, Borrowing::BorrowingId)))
         .expr(Expr::col((Borrowing::Table, Borrowing::BorrowingComment)))
+        .expr_as(
+            Expr::col((Borrowing::Table, Borrowing::Person)),
+            Alias::new("borrowing_person"),
+        )
         .order_by_expr(
             Expr::cust_with_expr("? COLLATE NOCASE", Expr::col(order_by)),
             order,
