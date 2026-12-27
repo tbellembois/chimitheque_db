@@ -364,6 +364,28 @@ mod tests {
             borrowing.borrowing_comment.as_deref(),
             Some("practical work")
         );
+        assert!(storages[0].storage_borrowed);
+    }
+
+    #[test]
+    fn test_get_storages_loads_the_borrowed_flag() {
+        let db = crate::test_utils::init_test_with_fixture();
+        let storage = |storage_id: u64| {
+            let filter = RequestFilter {
+                id: Some(storage_id),
+                ..Default::default()
+            };
+            get_storages(&db, filter, 1).unwrap().0.remove(0)
+        };
+
+        // Storage 1, lent by chemistry.manager, read by the admin: borrowed,
+        // without the borrowing of another lender.
+        let lent = storage(1);
+        assert!(lent.storage_borrowed);
+        assert!(lent.borrowing.is_none());
+
+        // Storage 2 is not lent.
+        assert!(!storage(2).storage_borrowed);
     }
 
     fn barecode_parts(

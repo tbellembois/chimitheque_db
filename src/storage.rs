@@ -287,6 +287,7 @@ impl TryFrom<&Row<'_>> for StorageWrapper {
                     ..Default::default()
                 },
             }),
+            storage_borrowed: row.get_unwrap("storage_borrowed"),
             ..Default::default() // storage_hc: row.get_unwrap("storage_hc"),
         }))
     }
@@ -1159,6 +1160,20 @@ fn query_storages(
         .expr_as(
             Expr::col((Borrowing::Table, Borrowing::Person)),
             Alias::new("borrowing_person"),
+        )
+        // Borrowed by anyone: the joined borrowing is the person's only.
+        .expr_as(
+            Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from_as(Borrowing::Table, Alias::new("any_borrowing"))
+                    .and_where(
+                        Expr::col((Alias::new("any_borrowing"), Borrowing::Storage))
+                            .equals((Storage::Table, Storage::StorageId)),
+                    )
+                    .take(),
+            ),
+            Alias::new("storage_borrowed"),
         )
         .order_by_expr(
             Expr::cust_with_expr("? COLLATE NOCASE", Expr::col(order_by)),
