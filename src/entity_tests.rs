@@ -122,6 +122,31 @@ mod tests {
         let (entities, _) = get_entities(&db, filter, 1).unwrap();
         assert_eq!(names(&entities), ["Physics"]);
 
+        // The entities of a person, with all their people counted.
+        let filter = RequestFilter {
+            person: Some(CHEMISTRY_BIOLOGY_READER),
+            ..Default::default()
+        };
+        let (entities, count) = get_entities(&db, filter, 1).unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(names(&entities), ["Biology", "Chemistry"]);
+        let (all_entities, _) = get_entities(&db, RequestFilter::default(), 1).unwrap();
+        for entity in &entities {
+            let same = all_entities
+                .iter()
+                .find(|other| other.entity_id == entity.entity_id)
+                .unwrap();
+            assert_eq!(entity.entity_nb_people, same.entity_nb_people);
+        }
+
+        // A manager is a member of the entities they manage.
+        let filter = RequestFilter {
+            person: Some(PHYSICS_MANAGER),
+            ..Default::default()
+        };
+        let (entities, _) = get_entities(&db, filter, 1).unwrap();
+        assert_eq!(names(&entities), ["Biology", "Physics"]);
+
         let filter = RequestFilter {
             entity_name: Some("NonExistentDepartment".to_string()),
             ..Default::default()

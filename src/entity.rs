@@ -242,6 +242,19 @@ pub fn get_entities(
     if let Some(id) = filter.id {
         expression = expression.and_where(Expr::col(Entity::EntityId).eq(id));
     }
+    // The entities a person is a member of: in a subquery, as the joined
+    // memberships count the people of each entity.
+    if let Some(person) = filter.person {
+        expression = expression.and_where(
+            Expr::col((Entity::Table, Entity::EntityId)).in_subquery(
+                Query::select()
+                    .column(Personentities::PersonentitiesEntityId)
+                    .from(Personentities::Table)
+                    .and_where(Expr::col(Personentities::PersonentitiesPersonId).eq(person))
+                    .to_owned(),
+            ),
+        );
+    }
 
     // Create count query.
     let (count_sql, count_values) = expression
